@@ -83,7 +83,11 @@ for solved. Search by contest number, name or a problem id like `1822G2`. Clicki
 clicking one you already solved in Streaker opens that saved run with every step. Without a pick, Start takes the
 oldest unfinished contest and its lowest unsolved problem.
 
-**History**: every run is listed by problem. Click one to read all its steps again, or Resume to carry on.
+**Skip** (Codeforces): "Skip it" on the start screen, or "Mark skipped" in the picker and then click any problems.
+A skipped problem is never the default again and stays out of History. Click it again in that mode to bring it back.
+
+**History**: a drawer that slides over the page, runs grouped by day. Click one to read all its steps again, or Resume
+to carry on. A refresh keeps you on the same run and step.
 
 Keys: **Space** opens the conversation, Space again records, Space again sends. **Esc** closes. **/** to type.
 **← →** move between steps, **F** follows the live step.

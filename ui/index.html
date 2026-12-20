@@ -56,8 +56,9 @@
 </div>
 
 <main>
+    <div class="hveil" id="hveil"></div>
     <aside class="card hist">
-        <h3>History</h3>
+        <div class="hhead"><b>History</b><small id="hcount"></small><button class="dx" id="hclose" title="Close (Esc)">✕</button></div>
         <div id="hist"></div>
     </aside>
 
@@ -83,6 +84,7 @@
         <div class="dhead"><b>Pick a problem</b><small id="ccount"></small></div>
         <div class="cbar"><input id="cq" placeholder="Search: contest number, name, or a problem like 1822G2" autocomplete="off" spellcheck="false">
             <button class="chip on" id="cleft" title="Hide contests where nothing is left to solve">With work left</button><button class="chip" id="cnew" title="Change the order">Oldest first</button>
+            <button class="chip" id="cskip" title="Turn this on, then click problems to mark them skipped (or bring them back). Skipped problems are never the default and stay out of History.">Mark skipped</button>
             <button class="chip" id="cdef" title="Go back to the oldest unsolved problem">Use default</button></div>
         <div id="clist"></div>
     </div>

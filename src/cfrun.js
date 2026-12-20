@@ -105,6 +105,8 @@ export function resume(cfg, id, claudeModel) {
     if (claudeModel) { run.claudeModel = claudeModel; run.model = `Claude ${claudeModel}`; }
     for (const m of q.chat) m.live = false;
     for (const k in q.steps) q.steps[k].done = true;
+    // a problem that was skipped and then brought back is simply unfinished again
+    if (q.status === 'skipped') { q.status = q.steps.done ? 'ready' : 'solving'; cf.unskip(q.slug); }
     delete run.error;
     run.note = ''; run.cur = null; run.status = q.status === 'accepted' ? 'done' : 'waiting';
     push();

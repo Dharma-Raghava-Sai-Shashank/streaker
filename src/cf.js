@@ -53,6 +53,7 @@ export async function board(cfg, force = false) {
 
 export const skips = () => readJson(skipFile, []);
 export const skip = pid => writeFileSync(skipFile, JSON.stringify([...new Set([...skips(), pid])]));
+export const unskip = pid => writeFileSync(skipFile, JSON.stringify(skips().filter(x => x !== pid)));
 const open = (cfg, c, p, sk) => p.rating > 0 && p.rating <= cfg.cf.maxRating && !p.solved && !sk.includes(`${c.id}${p.index}`);
 
 // oldest contest that still has an unsolved problem at or below the rating cap, and that problem
@@ -66,7 +67,7 @@ export function summary(cfg, b) {
     const sk = skips(), n = next(cfg, b);
     const flag = c => c.problems.map(p => ({ ...p, skipped: sk.includes(`${c.id}${p.index}`), over: !p.rating || p.rating > cfg.cf.maxRating }));
     return {
-        handle: b.handle, fetched: b.fetched, contests: b.contests.length,
+        handle: b.handle, fetched: b.fetched, contests: b.contests.length, skipped: sk,
         left: b.contests.reduce((s, c) => s + c.problems.filter(p => open(cfg, c, p, sk)).length, 0),
         contestsLeft: b.contests.filter(c => c.problems.some(p => open(cfg, c, p, sk))).length,
         next: n && { contest: { id: n.contest.id, name: n.contest.name, problems: flag(n.contest) }, index: n.problem.index },

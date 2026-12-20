@@ -145,7 +145,16 @@ const routes = {
     },
     'POST /api/voice': async b => { if (b.stop) voice.stop(); else voice.set(b.on); return { voice: voice.enabled() }; },
     'POST /api/cf/check': async () => ({ verdict: await cfrun.check(cfg) }),
-    'POST /api/cf/skip': async () => { cfrun.skip(); return { ok: true }; },
+    // no pid: skip the open problem. With a pid: mark any problem skipped (it is never the default again) or bring it back.
+    'POST /api/cf/skip': async b => {
+        const pid = String(b.pid || '');
+        if (!pid) { cfrun.skip(); return { ok: true }; }
+        if (!/^\d{1,6}[A-Za-z]\d?$/.test(pid)) throw new Error('That is not a problem id.');
+        if (b.on === false) cf.unskip(pid);
+        else if (active === cfrun && cfrun.current()?.questions[0]?.slug === pid && cfrun.current().questions[0].status !== 'accepted') cfrun.skip();
+        else cf.skip(pid);
+        return { ok: true };
+    },
 };
 
 http.createServer(async (req, res) => {

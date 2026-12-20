@@ -22,7 +22,7 @@ const S = {
     live: null,          // the run the server is working on (or last worked on)
     old: null,           // a past run opened from history
     view: { qi: 0, step: 'question', att: 0 },
-    follow: true, edit: null, act: '', pick: null, all: null, chooser: false, cleft: true, cnew: false, hist: [], wide: ls.wide !== '0', prob: ls.prob === '1', dlg: false, draft: '', rec: 'idle', err: '',
+    follow: true, edit: null, act: '', pick: null, all: null, chooser: false, cleft: true, cnew: false, cskip: false, hist: [], wide: true, prob: ls.prob === '1', dlg: false, draft: '', rec: 'idle', err: '',
     src: ls.src, eng: ls.eng, cm: { lc: ls.cm_lc, cf: ls.cm_cf }, lang: ls.lang, mix: ls.mix, dry: ls.dry === '1', surge: ls.surge === '1', auto: ls.auto === '1',
 };
 // "home" (a click on the Streaker name) puts the open run aside and shows the start screen with the recent work
@@ -31,6 +31,9 @@ const going = r => !!r && (r.status === 'picking' || r.status === 'running');
 const srcOf = r => r?.source || 'lc';
 const isCf = () => S.src === 'cf';
 const isCfRun = () => srcOf(run()) === 'cf';
+// a skipped Codeforces problem is treated as put away: not the default, not in History, not in the recent list
+const gone = r => srcOf(r) === 'cf' && !!r.questions[0] && (S.cf?.skipped ? S.cf.skipped.includes(r.questions[0].slug) : r.questions[0].status === 'skipped');
+const hist = () => S.hist.filter(r => !gone(r));
 
 /* ---------- text rendering ---------- */
 
@@ -176,15 +179,23 @@ function renderTop() {
 
 function renderHist() {
     const cur = run()?.id;
-    $('#hist').innerHTML = S.hist.length ? S.hist.map(r => {
-        const [d, t] = r.id.split('_'), cf = srcOf(r) === 'cf', q0 = r.questions[0], when = `${d.slice(5)} ${t.slice(0, 2)}:${t.slice(2, 4)}`;
+    const shown = hist();
+    $('#hcount').textContent = shown.length ? `${shown.length} run${shown.length === 1 ? '' : 's'}` : '';
+    let day = '';
+    $('#hist').innerHTML = shown.length ? shown.map(r => {
+        const [d, t] = r.id.split('_'), cf = srcOf(r) === 'cf', q0 = r.questions[0];
         const ok = r.questions.filter(q => q.status === 'accepted' || q.status === 'verified').length;
-        // the row says what was solved, not just when
-        const name = cf ? (q0 ? `${esc(q0.frontendId || q0.slug)} · ${esc(q0.title || '')}` : 'Codeforces') : r.questions.length ? r.questions.map(q => esc(q.frontendId)).join(', ') : 'LeetCode';
-        const line = cf ? `${when} · ${q0 ? STATUS[q0.status] : r.status}` : `${when} · LeetCode${r.surge ? ' surge' : ''} · ${ok}/${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}`;
-        return `<div class="hrow${r.id === cur ? ' on' : ''}" data-id="${r.id}" title="${esc(r.questions.map(q => `${q.frontendId} ${q.title}`).join('\n'))}\nClick to see every step">
-            <b>${name}</b>${going(r) ? '' : `<button class="rs" data-resume="${r.id}" title="Carry on with this run">Resume</button>`}<small>${line}${going(r) ? ' · live' : ''}</small>
-            <div class="dots">${r.questions.map(q => `<i class="${q.status}"></i>`).join('')}</div></div>`;
+        const open = !going(r) && (cf ? q0 && !['accepted', 'skipped'].includes(q0.status) : r.questions.some(q => !['accepted', 'verified'].includes(q.status) && !(q.status === 'skipped' && q.note)));
+        const st = going(r) ? 'solving' : cf ? (q0?.status || 'failed') : !r.questions.length ? 'failed' : ok === r.questions.length ? 'accepted' : ok ? 'solving' : 'failed';
+        // one row per run under a date heading: what it was, how it ended, and a way to carry on
+        const head = d !== day ? `<div class="hday">${new Date(`${d}T00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div>` : '';
+        day = d;
+        const name = cf ? (q0 ? `${esc(q0.title || q0.slug)}` : 'Codeforces') : r.questions.length ? r.questions.map(q => esc(q.title)).join(', ') : 'LeetCode run';
+        const tag = cf ? (q0 ? `${esc(q0.frontendId || q0.slug)}${q0.diff ? ` · ${q0.diff}` : ''}` : 'CF') : `LeetCode${r.surge ? ' · surge' : ''}`;
+        const line = cf ? (going(r) ? 'in progress' : q0 ? STATUS[q0.status] : r.status) : `${ok} of ${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}${going(r) ? ' · in progress' : ''}`;
+        return `${head}<div class="hrow ${st}${r.id === cur ? ' on' : ''}" data-id="${r.id}" title="Open it and read every step">
+            <i class="hdot"></i><div class="hmain"><b>${name}</b><small><span class="htag">${tag}</span>${line} · ${t.slice(0, 2)}:${t.slice(2, 4)}</small></div>
+            ${open ? `<button class="rs" data-resume="${r.id}" title="Carry on with this run">Resume</button>` : ''}</div>`;
     }).join('') : '<div class="empty">No runs yet.</div>';
 }
 
@@ -408,6 +419,8 @@ function renderChooser() {
     if (!S.chooser) return;
     $('#cleft').classList.toggle('on', S.cleft);
     $('#cnew').textContent = S.cnew ? 'Newest first' : 'Oldest first';
+    $('#cskip').classList.toggle('on', S.cskip);
+    el.classList.toggle('skipping', S.cskip);
     const list = $('#clist');
     if (!S.all) { list.innerHTML = '<div class="wait"><i class="spin"></i>Reading the contests</div>'; return; }
     const words = $('#cq').value.toLowerCase().split(/\s+/).filter(Boolean), nx = S.cf?.next;
@@ -415,12 +428,13 @@ function renderChooser() {
     let rows = S.all.filter(c => (!S.cleft || c.left) && words.every(w => `${c.id} ${c.name}`.toLowerCase().includes(w) || c.problems.some(p => `${c.id}${p.index} ${p.name}`.toLowerCase().includes(w))));
     if (S.cnew) rows = rows.slice().reverse();
     const cur = pickId();
-    $('#ccount').textContent = `${rows.length} contest${rows.length === 1 ? '' : 's'}${rows.length > 60 ? ' · showing the first 60, search to narrow it down' : ''}`;
+    $('#ccount').textContent = `${rows.length} contest${rows.length === 1 ? '' : 's'}${rows.length > 60 ? ' · showing the first 60, search to narrow it down' : ''}${S.cskip ? ' · click a problem to skip it or bring it back' : ''}`;
     const kind = p => p.solved ? 'solved' : p.skipped ? 'skipped' : p.over ? 'over' : 'todo';
     // newest saved run per problem, so a solved one can be opened to see how it went
     const saved = {};
     for (const r of S.hist) if (srcOf(r) === 'cf' && r.questions[0] && !saved[r.questions[0].slug]) saved[r.questions[0].slug] = r.id;
-    const tip = { solved: 'solved, click to solve it again', skipped: 'skipped earlier', over: 'above your rating cap or unrated', todo: 'not solved yet' };
+    const tip = S.cskip ? { solved: 'already solved', skipped: 'skipped, click to bring it back', over: 'click to mark it skipped', todo: 'click to mark it skipped' }
+        : { solved: 'solved, click to solve it again', skipped: 'skipped earlier, click to solve it anyway', over: 'above your rating cap or unrated', todo: 'not solved yet' };
     list.innerHTML = rows.slice(0, 60).map(c => {
         const done = c.problems.filter(p => p.solved).length, isNext = nx?.contest.id === c.id;
         return `<div class="crow${isNext ? ' nx' : ''}${c.left ? '' : ' full'}">
@@ -546,8 +560,8 @@ function recent() {
     const cf = isCf(), seen = new Set();
     // a problem tried more than once shows as its furthest run, at the place of its latest one
     const rank = r => ['accepted', 'ready', 'solving'].indexOf(r.questions[0].status), best = {};
-    for (const r of S.hist) if (cf && srcOf(r) === 'cf' && r.questions.length) { const k = r.questions[0].slug, b = best[k]; if (!b || (rank(r) >= 0 && (rank(b) < 0 || rank(r) < rank(b)))) best[k] = r; }
-    const rows = S.hist.filter(r => (srcOf(r) === 'cf') === cf && r.questions.length && !going(r) && (!cf || (!seen.has(r.questions[0].slug) && seen.add(r.questions[0].slug)))).map(r => cf ? best[r.questions[0].slug] : r).slice(0, 6);
+    for (const r of hist()) if (cf && srcOf(r) === 'cf' && r.questions.length) { const k = r.questions[0].slug, b = best[k]; if (!b || (rank(r) >= 0 && (rank(b) < 0 || rank(r) < rank(b)))) best[k] = r; }
+    const rows = hist().filter(r => (srcOf(r) === 'cf') === cf && r.questions.length && !going(r) && (!cf || (!seen.has(r.questions[0].slug) && seen.add(r.questions[0].slug)))).map(r => cf ? best[r.questions[0].slug] : r).slice(0, 6);
     if (!rows.length) return '';
     return `<div class="recent"><h4>Recently worked on</h4><div class="rcs">${rows.map(r => {
         const [d, t] = r.id.split('_'), q = r.questions[0], when = `${d.slice(5)} ${t.slice(0, 2)}:${t.slice(2, 4)}`;
@@ -580,7 +594,7 @@ function hello() {
             <h2>${esc(p.name)}</h2>
             <div class="hmeta"><span>${c.id}${esc(p.index)}</span><span>rated ${p.rating}</span><span>${S.cf.left} left in ${S.cf.contestsLeft} contests</span></div>
             <div class="htiles">${c.problems.map(tile).join('')}</div>
-            <div class="hrow2"><button class="btn pri glow big" id="go2" ${S.sys?.claude ? '' : 'disabled'}>Solve ${c.id}${esc(p.index)}</button><button class="btn big" id="choose2">Pick another</button></div>
+            <div class="hrow2"><button class="btn pri glow big" id="go2" ${S.sys?.claude ? '' : 'disabled'}>Solve ${c.id}${esc(p.index)}</button><button class="btn big" id="choose2">Pick another</button><button class="btn big ghost" id="skipnext" title="Mark this problem skipped: it will not come up as the default again and stays out of History. You can bring it back from Pick another.">Skip it</button></div>
             ${recent()}${keys}</div>`;
     }
     return `<div class="hello"><span class="eyebrow">LeetCode</span><h2>Ready when you are</h2>
@@ -596,7 +610,8 @@ const ABOUT = {
 function renderStage() {
     const r = run(), steps = $('#steps'), pane = $('#pane');
     if (!r || !r.questions.length) {
-        steps.innerHTML = '';
+        // cleared together with its marker, or the bar would stay empty when the same run is opened again
+        steps.innerHTML = ''; steps.dataset.sig = '';
         const h = going(r) ? `<div class="hello"><h2>${srcOf(r) === 'cf' ? 'Finding your next problem' : 'Picking your questions'}</h2><p>${esc(r.note || '')}</p></div>` : hello();
         if (pane.dataset.sig !== h) { pane.dataset.sig = h; pane.innerHTML = h; }
         return;
@@ -701,6 +716,8 @@ function renderDialog() {
 function render() {
     document.body.classList.toggle('wide', S.wide);
     renderTop(); renderHist(); renderRail(); renderProb(); renderStage(); renderTalk(); renderDialog(); renderChooser();
+    // remembered per tab, so a refresh comes back to the same run and the same step
+    if (S.booted) try { sessionStorage.at = JSON.stringify({ id: run()?.id || '', old: S.old?.id || '', home: !!S.home, follow: S.follow, view: S.view }); } catch {}
 }
 
 /* ---------- live updates ---------- */
@@ -872,10 +889,11 @@ const setSeg = (key, v) => { S[key] = ls[key] = v; };
 
 document.addEventListener('click', async e => {
     if (e.target.closest('.brand')) { S.home = true; S.old = null; S.edit = null; if (isCf() && !S.cf) loadCf(); return render(); }
+    if (e.target.id === 'hveil') { S.wide = true; return render(); }
     if (e.target.id === 'veil') return closeDlg();
     if (e.target.id === 'chooser') { S.chooser = false; return render(); }
     if (S.pop && !e.target.closest('#pick,.pop')) { S.pop = false; render(); }
-    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-pick],[data-resume],[data-id],[data-say],#choose,#choose2,#cleft,#cnew,#cdef,#cdef2,#resume,[data-case],#go2,#dclose,#edit,#edit2,#cfrun,#cfsubmit,#edrun,#edsubmit,#edstrip,#edrevert,#edclose,#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
+    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-pick],[data-resume],[data-id],[data-say],#choose,#choose2,#cleft,#cnew,#cskip,#skipnext,#cdef,#cdef2,#resume,[data-case],#go2,#hclose,#dclose,#edit,#edit2,#cfrun,#cfsubmit,#edrun,#edsubmit,#edstrip,#edrevert,#edclose,#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
     if (!t) return;
     S.err = '';
     if (t.matches('#go,#go2,[data-id],[data-resume],#resume,[data-run],[data-pick],#follow')) S.home = false;
@@ -914,11 +932,24 @@ document.addEventListener('click', async e => {
     else if (t.id === 'choose' || t.id === 'choose2') return openChooser();
     else if (t.id === 'cleft') { S.cleft = !S.cleft; }
     else if (t.id === 'cnew') { S.cnew = !S.cnew; }
+    else if (t.id === 'cskip') { S.cskip = !S.cskip; }
+    else if (t.id === 'skipnext' || (t.dataset.pick && S.chooser && S.cskip)) {
+        // mark a problem skipped (or bring it back): it stops being the default and leaves History
+        const pid = t.id === 'skipnext' ? pickId() : t.dataset.pick.replace('|', '');
+        const p = t.id === 'skipnext' ? null : S.all.find(c => c.id === +t.dataset.pick.split('|')[0])?.problems.find(x => x.index === t.dataset.pick.split('|')[1]);
+        if (p?.solved) return;
+        try {
+            await api('/api/cf/skip', { pid, on: !p?.skipped });
+            if (S.old && S.old.questions[0]?.slug === pid) S.old = null;
+            [S.cf, S.all] = await Promise.all([api('/api/cf'), S.all ? api('/api/cf/all').then(x => x.contests) : null]);
+            loadHist();
+        } catch (x) { S.err = x.message; }
+    }
     else if (t.id === 'cdef' || t.id === 'cdef2') { S.pick = null; S.chooser = false; }
     else if (t.dataset.run) {
         // a problem solved in Streaker: open its saved run, every step is there to read
         S.old = t.dataset.run === S.live?.id ? null : await api(`/api/runs/${t.dataset.run}`);
-        S.chooser = false; S.pick = null; S.follow = false; S.wide = false;
+        S.chooser = false; S.pick = null; S.follow = false; S.wide = true;
         S.view = { qi: 0, step: 'question', att: 0 };
     }
     else if (t.dataset.pick) {
@@ -960,7 +991,8 @@ document.addEventListener('click', async e => {
     }
     else if (t.id === 'edrun') return edSend('run');
     else if (t.id === 'edsubmit') return edSend('submit');
-    else if (t.id === 'side') { S.wide = !S.wide; ls.wide = S.wide ? '1' : '0'; }
+    else if (t.id === 'side') { S.wide = !S.wide; }
+    else if (t.id === 'hclose') { S.wide = true; }
     else if (t.id === 'probbtn') { S.prob = !S.prob; ls.prob = S.prob ? '1' : '0'; }
     else if (t.id === 'talk') { S.dlg = true; }
     else if (t.id === 'mic') { return space(); }
@@ -976,6 +1008,7 @@ document.addEventListener('click', async e => {
         if (t.dataset.id === S.live?.id) S.old = null; else S.old = await api(`/api/runs/${t.dataset.id}`);
         S.follow = !S.old && going(S.live);
         S.pick = null;
+        S.wide = true;
         S.view = { qi: 0, step: 'question', att: 0 };
         followLive();
     } else {
@@ -998,7 +1031,7 @@ box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e
 $('#say').addEventListener('submit', e => { e.preventDefault(); const v = box.value; box.value = ''; box.style.height = 'auto'; send(v); });
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { api('/api/voice', { stop: true }); document.activeElement.blur(); if (S.chooser) { S.chooser = false; render(); } if (S.dlg) closeDlg(); return; }
+    if (e.key === 'Escape') { api('/api/voice', { stop: true }); document.activeElement.blur(); if (S.chooser) { S.chooser = false; render(); } if (!S.wide) { S.wide = true; render(); } if (S.dlg) closeDlg(); return; }
     const ae = document.activeElement;
     if (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'checkbox') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (ae !== document.body) ae.blur();
@@ -1024,6 +1057,16 @@ async function boot() {
     const qp = new URLSearchParams(location.search);
     if (qp.get('src')) S.src = qp.get('src');
     $('#lang').innerHTML = Object.entries(S.sys.langs).map(([k, v]) => `<option value="${k}"${k === S.lang ? ' selected' : ''}>${v[0]}</option>`).join('');
+    // where this tab was before the refresh
+    let at = null;
+    try { at = JSON.parse(sessionStorage.at || 'null'); } catch {}
+    if (at && !qp.get('run')) {
+        if (at.old) S.old = await api(`/api/runs/${at.old}`).catch(() => null);
+        const shown = S.old || S.sys.run;
+        S.home = at.home;
+        if (shown && shown.id === at.id && at.view && shown.questions[at.view.qi]) { S.view = at.view; S.follow = !S.old && at.follow && going(S.sys.run); }
+    }
+    S.booted = true;
     render();
     listen();
     if (isCf()) loadCf();
