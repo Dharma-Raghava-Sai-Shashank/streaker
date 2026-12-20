@@ -18,8 +18,8 @@ const bg = (cmd, args, log) => { const fd = openSync(join(stateDir, log), 'a'); 
 
 async function start(browser, local) {
     const p = pids();
-    // the local model only starts here when it is the default engine; the UI starts it on demand otherwise
-    if (cfg.engine === 'local' || local) {
+    // start brings up the UI server only. The local model starts with --local, or from the UI when you ask for it.
+    if (local) {
         if (spawnSync('which', ['ollama']).status) return console.error('Ollama is not installed. Run: brew install ollama');
         if (await ping(`${cfg.ollama}/api/tags`)) console.log('ollama   already running');
         else {
@@ -36,7 +36,7 @@ async function start(browser, local) {
         process.stdout.write(`model    loading ${cfg.model} ... `);
         await fetch(`${cfg.ollama}/api/generate`, { method: 'POST', body: JSON.stringify({ model: cfg.model, keep_alive: '10m' }) });
         console.log('ready');
-    } else console.log('engine   Claude (local model starts when you pick it in the UI)');
+    } else console.log('model    not started (use the switch in the UI, or: streaker start --local)');
 
     if (await ping(`${url}/api/state`)) console.log('server   already running');
     else {
