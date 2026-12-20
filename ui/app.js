@@ -14,7 +14,7 @@ const STEPS = {
 };
 const EXPLAIN = ['brief', 'examples', 'thinking', 'approach'];
 const WHY = { first: 'first try', samples: 'fix after samples', submit: 'fix after submit', edit: 'your edit' };
-const STATUS = { queued: 'queued', solving: 'solving', accepted: 'accepted', verified: 'samples pass', failed: 'failed', skipped: 'skipped', ready: 'ready to submit' };
+const STATUS = { queued: 'queued', solving: 'solving', accepted: 'accepted', verified: 'ready to submit', failed: 'failed', skipped: 'skipped', ready: 'ready to submit' };
 const ls = localStorage;
 
 const S = {
@@ -23,17 +23,17 @@ const S = {
     old: null,           // a past run opened from history
     view: { qi: 0, step: 'question', att: 0 },
     follow: true, edit: null, act: '', pick: null, all: null, chooser: false, cleft: true, cnew: false, cskip: false, hist: [], wide: true, prob: ls.prob === '1', dlg: false, draft: '', rec: 'idle', err: '',
-    src: ls.src, eng: ls.eng, cm: { lc: ls.cm_lc, cf: ls.cm_cf }, lang: ls.lang, mix: ls.mix, dry: ls.dry === '1', surge: ls.surge === '1', auto: ls.auto === '1',
+    src: ls.src, eng: ls.eng, cm: { lc: ls.cm_lc, cf: ls.cm_cf }, lang: ls.lang, mix: ls.mix, surge: ls.surge === '1', auto: ls.auto === '1',
 };
 // "home" (a click on the Streaker name) puts the open run aside and shows the start screen with the recent work
-const run = () => S.home && !going(S.live) ? null : S.old || S.live;
+const run = () => { const r = S.home && !going(S.live) ? null : S.old || S.live; return r && !going(r) && (r.source || 'lc') !== S.src ? null : r; };
 const going = r => !!r && (r.status === 'picking' || r.status === 'running');
 const srcOf = r => r?.source || 'lc';
 const isCf = () => S.src === 'cf';
 const isCfRun = () => srcOf(run()) === 'cf';
 // a skipped Codeforces problem is treated as put away: not the default, not in History, not in the recent list
 const gone = r => srcOf(r) === 'cf' && !!r.questions[0] && (S.cf?.skipped ? S.cf.skipped.includes(r.questions[0].slug) : r.questions[0].status === 'skipped');
-const hist = () => S.hist.filter(r => !gone(r));
+const hist = () => S.hist.filter(r => srcOf(r) === S.src && !gone(r));
 
 /* ---------- text rendering ---------- */
 
@@ -146,7 +146,7 @@ function renderTop() {
     $('#eng').classList.toggle('off', cf);
     $('#eng').title = cf ? 'Codeforces always uses Claude, it has to follow your CLAUDE.md workflow' : 'Who solves them';
     document.querySelectorAll('[data-for]').forEach(e => { e.hidden = e.dataset.for !== S.src; });
-    $('#dry').checked = S.dry; $('#surge').checked = S.surge; $('#auto').checked = S.auto; $('#voice').checked = !!sys?.voice;
+    $('#surge').checked = S.surge; $('#auto').checked = S.auto; $('#voice').checked = !!sys?.voice;
 
     const pm = $('#p-model'), pa = $('#p-acct');
     const engOk = eng === 'claude' ? sys?.claude : o?.up && o.hasModel;
@@ -192,7 +192,7 @@ function renderHist() {
         day = d;
         const name = cf ? (q0 ? `${esc(q0.title || q0.slug)}` : 'Codeforces') : r.questions.length ? r.questions.map(q => esc(q.title)).join(', ') : 'LeetCode run';
         const tag = cf ? (q0 ? `${esc(q0.frontendId || q0.slug)}${q0.diff ? ` · ${q0.diff}` : ''}` : 'CF') : `LeetCode${r.surge ? ' · surge' : ''}`;
-        const line = cf ? (going(r) ? 'in progress' : q0 ? STATUS[q0.status] : r.status) : `${ok} of ${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}${going(r) ? ' · in progress' : ''}`;
+        const line = cf ? (going(r) ? 'in progress' : q0 ? STATUS[q0.status] : r.status) : `${r.questions.filter(q => q.status === 'accepted').length} of ${r.questions.length} accepted${r.questions.some(q => q.status === 'verified') ? ` · ${r.questions.filter(q => q.status === 'verified').length} to submit` : ''}${going(r) ? ' · in progress' : ''}`;
         return `${head}<div class="hrow ${st}${r.id === cur ? ' on' : ''}" data-id="${r.id}" title="Open it and read every step">
             <i class="hdot"></i><div class="hmain"><b>${name}</b><small><span class="htag">${tag}</span>${line} · ${t.slice(0, 2)}:${t.slice(2, 4)}</small></div>
             ${open ? `<button class="rs" data-resume="${r.id}" title="Carry on with this run">Resume</button>` : ''}</div>`;
@@ -446,6 +446,9 @@ function renderChooser() {
 
 /* ---------- stage ---------- */
 
+// LeetCode, normal mode: once the samples pass it is the user's call, same as on Codeforces
+const lcActs = (r, a, busy) => canEdit(r) && a.done && a.run?.ok && !a.submit ? `<div class="row lcacts"><button class="btn" id="edit3">Edit code</button><button class="btn pri glow" id="lcsubmit" ${busy ? 'disabled' : ''}>Submit</button></div>` : '';
+
 function lcPane(r, q, qi, live) {
     const { step, att } = S.view;
     const a = q.attempts[Math.min(att, q.attempts.length - 1)];
@@ -461,10 +464,11 @@ function lcPane(r, q, qi, live) {
         if (a.run.error) return `${tabs}<h4>${esc(a.run.msg)}</h4><pre class="err">${esc(a.run.error)}</pre>`;
         return `${tabs}<div class="cases">${a.run.cases.map((c, i) => `<div class="case ${c.ok ? 'ok' : 'no'}" style="animation-delay:${i * 90}ms">
             <div class="hd"><span>Sample ${i + 1}</span><span class="st ${c.ok ? 'accepted' : 'failed'}">${c.ok ? 'pass' : 'mismatch'}</span></div>
-            <div class="kv"><span>input</span><div>${esc(c.input)}</div><span>output</span><div>${esc(c.out)}</div><span>expected</span><div>${esc(c.exp)}</div></div></div>`).join('')}</div>`;
+            <div class="kv"><span>input</span><div>${esc(c.input)}</div><span>output</span><div>${esc(c.out)}</div><span>expected</span><div>${esc(c.exp)}</div></div></div>`).join('')}</div>${lcActs(r, a)}`;
     }
     const s = a.submit;
-    if (!s) return `${tabs}<div class="wait">${r.noSubmit && a.run?.ok ? 'Dry run: samples passed, submit was skipped on purpose.' : live ? '<i class="spin"></i>Getting ready to submit' : 'This attempt was not submitted.'}</div>`;
+    if (!s && a.run?.ok && canEdit(r)) return `${tabs}<div class="vd go"><div class="vring">${VI.go}</div><div class="vh">Samples passed</div><div class="vs">Change anything you like, then submit it to LeetCode</div>${lcActs(r, a)}</div>`;
+    if (!s) return `${tabs}<div class="wait">${live ? '<i class="spin"></i>Getting ready to submit' : a.run?.ok ? 'Samples passed. This attempt was not submitted.' : 'This attempt was not submitted.'}</div>`;
     if (s.pending) return `${tabs}<div class="wait"><i class="spin"></i>Submitted, waiting for the judge</div>`;
     return `${tabs}<div class="verdict ${s.ok ? 'ok' : 'no'}"><div class="big">${esc(s.msg)}</div>
         <small>${s.total != null ? `${s.passed} / ${s.total} test cases passed` : ''}</small>
@@ -570,7 +574,7 @@ function recent() {
         const st = cf ? q.status : ok === r.questions.length ? 'accepted' : ok ? 'solving' : 'failed';
         return `<div class="rc ${st}" data-id="${r.id}" title="Open it and read every step"><i class="dot"></i>
             <div class="rct"><b>${cf ? `${esc(q.frontendId)} · ${esc(q.title)}` : r.questions.map(x => esc(x.frontendId)).join(', ')}</b>
-            <small>${cf ? STATUS[q.status] : `${ok}/${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}`} · ${when}</small></div>
+            <small>${cf ? STATUS[q.status] : `${r.questions.filter(x => x.status === 'accepted').length}/${r.questions.length} accepted`} · ${when}</small></div>
             ${open ? `<button class="rs" data-resume="${r.id}">Resume</button>` : ''}</div>`;
     }).join('')}</div></div>`;
 }
@@ -893,7 +897,7 @@ document.addEventListener('click', async e => {
     if (e.target.id === 'veil') return closeDlg();
     if (e.target.id === 'chooser') { S.chooser = false; return render(); }
     if (S.pop && !e.target.closest('#pick,.pop')) { S.pop = false; render(); }
-    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-pick],[data-resume],[data-id],[data-say],#choose,#choose2,#cleft,#cnew,#cskip,#skipnext,#cdef,#cdef2,#resume,[data-case],#go2,#hclose,#dclose,#edit,#edit2,#cfrun,#cfsubmit,#edrun,#edsubmit,#edstrip,#edrevert,#edclose,#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
+    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-pick],[data-resume],[data-id],[data-say],#choose,#choose2,#cleft,#cnew,#cskip,#skipnext,#cdef,#cdef2,#resume,[data-case],#go2,#lcsubmit,#edit3,#hclose,#dclose,#edit,#edit2,#cfrun,#cfsubmit,#edrun,#edsubmit,#edstrip,#edrevert,#edclose,#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
     if (!t) return;
     S.err = '';
     if (t.matches('#go,#go2,[data-id],[data-resume],#resume,[data-run],[data-pick],#follow')) S.home = false;
@@ -904,7 +908,7 @@ document.addEventListener('click', async e => {
                 S.old = null; S.follow = true; S.wide = true; S.view = { qi: 0, step: 'question', att: 0 };
                 const pick = isCf() && S.pick ? { cid: S.pick.cid, index: S.pick.index } : null;
                 S.pick = null;
-                await api('/api/run', isCf() ? { source: 'cf', mode: S.auto ? 'auto' : 'guided', claudeModel: S.cm.cf, pick } : { source: 'lc', engine: S.eng, claudeModel: S.cm.lc, lang: S.lang, mix: S.mix, noSubmit: S.dry, surge: S.surge });
+                await api('/api/run', isCf() ? { source: 'cf', mode: S.auto ? 'auto' : 'guided', claudeModel: S.cm.cf, pick } : { source: 'lc', engine: S.eng, claudeModel: S.cm.lc, lang: S.lang, mix: S.mix, noSubmit: !S.surge, surge: S.surge });
             }
         } catch (x) { S.err = x.message; }
     } else if (t.id === 'resume' || t.dataset.resume) {
@@ -968,7 +972,12 @@ document.addEventListener('click', async e => {
     else if (t.dataset.case !== undefined) { S.caseOpen = S.caseOpen === +t.dataset.case ? -1 : +t.dataset.case; }
     else if (t.id === 'cfrun') return cfAct('run');
     else if (t.id === 'cfsubmit') return cfAct('submit');
-    else if (t.id === 'edit' || t.id === 'edit2') {
+    else if (t.id === 'lcsubmit') {
+        const r = run(), qi = Math.min(S.view.qi, r.questions.length - 1), q = r.questions[qi], a = q.attempts[Math.min(S.view.att, q.attempts.length - 1)];
+        S.follow = true;
+        try { await api('/api/code', { qi, code: a.code, action: 'submit' }); } catch (x) { S.err = x.message; }
+    }
+    else if (t.id === 'edit' || t.id === 'edit2' || t.id === 'edit3') {
         S.view.step = 'code';
         const r = run(), qi = Math.min(S.view.qi, r.questions.length - 1), q = r.questions[qi], cf = srcOf(r) === 'cf';
         const att = Math.min(S.view.att, q.attempts.length - 1), file = (cf ? q.code : q.attempts[att].code).replace(/\s+$/, ''), code = cf && q.draft ? q.draft.replace(/\s+$/, '') : file;
@@ -1020,7 +1029,6 @@ document.addEventListener('click', async e => {
     render();
 });
 $('#lang').onchange = e => { S.lang = ls.lang = e.target.value; };
-$('#dry').onchange = e => { S.dry = e.target.checked; ls.dry = S.dry ? '1' : '0'; };
 $('#surge').onchange = e => { S.surge = e.target.checked; ls.surge = S.surge ? '1' : '0'; };
 $('#auto').onchange = e => { S.auto = e.target.checked; ls.auto = S.auto ? '1' : '0'; };
 $('#voice').onchange = async e => { S.sys.voice = (await api('/api/voice', { on: e.target.checked })).voice; };
@@ -1050,7 +1058,7 @@ document.addEventListener('keydown', e => {
 
 async function boot() {
     S.sys = await api('/api/state');
-    S.lang ||= S.sys.cfg.lang; S.mix ||= S.sys.cfg.mix; S.eng ||= S.sys.cfg.engine; S.src ||= S.sys.cfg.source;
+    S.lang ||= S.sys.cfg.lang; S.mix ||= S.sys.cfg.mix; S.eng ||= S.sys.cfg.engine; S.src ||= S.sys.cfg.source || 'cf';
     S.cm.lc ||= S.sys.cfg.claudeModels.lc; S.cm.cf ||= S.sys.cfg.claudeModels.cf;
     if (S.sys.run && going(S.sys.run)) S.src = S.sys.run.source || 'lc';
     // deep links: ?src=cf, ?run=<id>&step=goal&dlg=1 open a saved run at a step; ?peek leaves the server's browser choice alone

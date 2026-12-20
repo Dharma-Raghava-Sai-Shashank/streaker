@@ -11,7 +11,7 @@
   "submitGapMs": 8000,
   "dailySubmitCap": 15,
   "engine": "claude",
-  "source": "lc",
+  "source": "cf",
   "claude": {
     "lcModel": "sonnet",
     "cfModel": "opus"

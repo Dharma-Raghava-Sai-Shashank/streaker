@@ -22,7 +22,10 @@ Codeforces ${q.frontendId} "${q.title}", rating ${q.diff}. ${q.fresh ? 'The file
 The statement is already cached, so the step 0 cfq command prints it without opening the browser.
 
 Follow the CLAUDE.md in this folder exactly: every step in order, code in my style in that file with the comment block at the
-bottom, and step 6 (my own edge cases plus a stress test against a brute force) is mandatory. Do not submit anywhere,
+bottom, and step 6 (my own edge cases plus a stress test against a brute force) is mandatory.
+My bits/stdc++.h is a local header in ${q.file.replace(/\/[^/]*$/, '')}, the compiler does not ship one. So compile every file, the
+solution, the brute force and the generator alike, with: g++ -std=c++17 -O2 -I ${q.file.replace(/\/[^/]*$/, '')}
+Without that -I a file outside this folder fails to compile, and that is not a wrong answer. Do not submit anywhere,
 I submit myself. Clean up temp files when done. In step 7 give only the approach, the complexity, and that the samples
 and the stress test pass: no notes about files or cleanup.
 

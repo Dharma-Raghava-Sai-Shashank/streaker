@@ -65,7 +65,9 @@ In the header:
 - **LeetCode | Codeforces** picks the source.
 - **Local | Claude** picks the engine. On Local, the **Start model / Stop model** button loads or unloads the local
   model without stopping Streaker. On Claude, pick **Sonnet** or **Opus** (remembered per source).
-- Language, question mix, Surge and Dry run (no submit) for LeetCode; Autopilot for Codeforces.
+- Language, question mix and Surge for LeetCode; Autopilot for Codeforces.
+- LeetCode, normal mode: Streaker stops once the samples pass and you press Edit code or Submit. Surge submits by itself.
+- LeetCode and Codeforces are kept apart: each side has its own start screen, runs and History. Codeforces is the default.
 
 **Resume**: every run in History has a Resume button, and so does any old run you open. Codeforces continues the
 same Claude conversation (if it has expired, Claude is caught up from the saved steps and chat). LeetCode keeps the

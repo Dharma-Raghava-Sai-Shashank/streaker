@@ -215,17 +215,24 @@ export function manual(cfg, qi, code, action) {
     const q = run?.questions[qi];
     if (!q?.statement) throw new Error('That question has not been opened yet.');
     let att = q.attempts[q.attempts.length - 1];
+    // the latest attempt as it stands, samples already passed, never submitted: that one is submitted, no copy needed
+    const asIs = action === 'submit' && att?.done && att.code.trim() === code && att.run?.ok && !att.submit;
     // an edit that was only saved so far is updated in place, anything already judged stays as history
-    if (att?.why === 'edit' && !att.run && !att.submit) att.code = code;
+    if (asIs) {}
+    else if (att?.why === 'edit' && !att.run && !att.submit) att.code = code;
     else { att = { n: q.attempts.length + 1, why: 'edit', text: '', code, done: true, tag: { att: q.attempts.length } }; q.attempts.push(att); }
     if (action === 'save') return push();
     ctl = new AbortController();
     delete run.error; delete run.ended;
-    run.status = 'running'; run.cur = { qi, step: 'run' }; push();
+    run.status = 'running'; run.cur = { qi, step: asIs ? 'submit' : 'run' }; push();
     (async () => {
         const full = await lc.question(q.slug);
-        att.run = normRun(await lc.runSamples(full, run.lang, code), full); push();
-        if (action !== 'submit' || !att.run.ok) return;
+        if (!asIs) {
+            att.run = normRun(await lc.runSamples(full, run.lang, code), full); push();
+            // samples only, or samples failed: a passing edit waits for the user's Submit like any other attempt
+            if (att.run.ok && q.status !== 'accepted') q.status = 'verified';
+            if (action !== 'submit' || !att.run.ok) return;
+        }
         if (store.submitsToday() >= cfg.dailySubmitCap) throw new Error(`Daily cap of ${cfg.dailySubmitCap} submissions reached.`);
         run.cur = { qi, step: 'submit' }; att.submit = { pending: true }; push();
         await sleep(Math.max(0, cfg.submitGapMs - (Date.now() - lastSubmit)));
