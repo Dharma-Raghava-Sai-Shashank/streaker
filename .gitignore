@@ -1,0 +1,4 @@
+runs/
+.state/
+config.json
+.DS_Store

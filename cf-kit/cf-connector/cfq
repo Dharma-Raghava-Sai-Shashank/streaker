@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+# cfq [file.cpp] [-f]  -> statement for the CPH problem behind that file (default: newest .cpp).
+# Not cached yet (or -f): opens the URL in Brave, reads the page via AppleScript, caches to .cph/statements/<id>.md
+import glob, json, os, re, subprocess, sys
+
+root = os.path.expanduser("~/Coding")
+here = os.path.dirname(os.path.realpath(__file__))
+args = [a for a in sys.argv[1:] if a != "-f"]
+src = os.path.abspath(args[0] if args else max(glob.glob(f"{root}/*.cpp"), key=os.path.getmtime))
+probs = glob.glob(f"{os.path.dirname(src)}/.cph/.{glob.escape(os.path.basename(src))}_*.prob")
+if not probs:
+    sys.exit(f"no CPH .prob for {src}")
+p = json.load(open(probs[0]))
+url = p["url"]
+m = re.search(r"/(?:contest|gym|problemset/problem)/(\d+)/(?:problem/)?([A-Za-z0-9]+)", url)
+pid = f"{m.group(1)}{m.group(2).upper()}"
+f = f"{root}/.cph/statements/{pid}.md"
+
+if "-f" in sys.argv or not os.path.exists(f):
+    # background tab; restore Brave's active tab and give focus back to whatever app was in front
+    scpt = '''on run argv
+    set prev to path to frontmost application as text
+    tell application "Brave Browser"
+        if (count windows) = 0 then make new window
+        set w to front window
+        set k to active tab index of w
+        set t to make new tab at end of tabs of w with properties {URL:item 1 of argv}
+        set active tab index of w to k
+    end tell
+    activate application prev
+    tell application "Brave Browser"
+        set r to ""
+        repeat 60 times
+            delay 0.5
+            try
+                set r to execute t javascript (item 2 of argv)
+            end try
+            if r is not missing value and r is not "" then exit repeat
+        end repeat
+        close t
+    end tell
+    activate application prev
+    if r is missing value then return ""
+    return r
+end run'''
+    out = subprocess.run(["osascript", "-e", scpt, url, open(f"{here}/extract.js").read()],
+                         capture_output=True, text=True)
+    if not out.stdout.strip():
+        sys.exit(f"fetch failed: {out.stderr.strip() or 'no .problem-statement within 30s'}")
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, "w").write(f"<!-- {url} -->\n{out.stdout.strip()}\n")
+
+print(f"# {p['name']}  ({pid})\n{url}  |  {p['timeLimit']}ms  {p['memoryLimit']}MB\n")
+print(open(f).read())
+for i, t in enumerate(p["tests"], 1):
+    print(f"--- sample {i} input ---\n{t['input']}--- sample {i} output ---\n{t['output']}")

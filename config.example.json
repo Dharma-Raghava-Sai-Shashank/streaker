@@ -1,0 +1,35 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "port": 4747,
+  "ollama": "http://127.0.0.1:11434",
+  "ctx": 4096,
+  "lang": "cpp",
+  "mix": "e2m",
+  "maxRepairs": 3,
+  "maxSubmits": 3,
+  "maxSwaps": 2,
+  "submitGapMs": 8000,
+  "dailySubmitCap": 15,
+  "engine": "claude",
+  "source": "lc",
+  "claude": {
+    "lcModel": "sonnet",
+    "cfModel": "opus"
+  },
+  "cf": {
+    "handle": "",
+    "categories": [
+      "Div. 2",
+      "Div. 3",
+      "Educational"
+    ],
+    "maxRating": 2300,
+    "contests": 300,
+    "root": "~/Coding"
+  },
+  "voice": {
+    "on": true,
+    "name": "Samantha",
+    "rate": 165
+  }
+}

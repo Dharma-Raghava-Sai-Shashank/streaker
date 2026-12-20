@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// streaker start | stop | status      one command up, one command down
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { root, load } = await import(join(dirname(realpathSync(fileURLToPath(import.meta.url))), '..', 'src', 'config.js'));
+const cfg = load();
+const stateDir = join(root, '.state'), pidFile = join(stateDir, 'pids.json');
+mkdirSync(stateDir, { recursive: true });
+const url = `http://127.0.0.1:${cfg.port}`;
+const pids = () => existsSync(pidFile) ? JSON.parse(readFileSync(pidFile, 'utf8')) : {};
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const ping = async u => { try { return (await fetch(u, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } };
+const until = async (u, secs) => { for (let i = 0; i < secs * 4; i++) { if (await ping(u)) return true; await new Promise(r => setTimeout(r, 250)); } return false; };
+const bg = (cmd, args, log) => { const fd = openSync(join(stateDir, log), 'a'); const p = spawn(cmd, args, { detached: true, stdio: ['ignore', fd, fd], cwd: root }); p.unref(); return p.pid; };
+
+async function start(browser, local) {
+    const p = pids();
+    // the local model only starts here when it is the default engine; the UI starts it on demand otherwise
+    if (cfg.engine === 'local' || local) {
+        if (spawnSync('which', ['ollama']).status) return console.error('Ollama is not installed. Run: brew install ollama');
+        if (await ping(`${cfg.ollama}/api/tags`)) console.log('ollama   already running');
+        else {
+            p.ollama = bg('ollama', ['serve'], 'ollama.log');
+            writeFileSync(pidFile, JSON.stringify(p));
+            if (!await until(`${cfg.ollama}/api/tags`, 20)) return console.error('Ollama did not come up, see .state/ollama.log');
+            console.log('ollama   started');
+        }
+        const tags = await (await fetch(`${cfg.ollama}/api/tags`)).json();
+        if (!tags.models.some(m => m.name === cfg.model)) {
+            console.log(`model    pulling ${cfg.model} (one time)`);
+            if (spawnSync('ollama', ['pull', cfg.model], { stdio: 'inherit' }).status) return console.error('Model pull failed.');
+        }
+        process.stdout.write(`model    loading ${cfg.model} ... `);
+        await fetch(`${cfg.ollama}/api/generate`, { method: 'POST', body: JSON.stringify({ model: cfg.model, keep_alive: '10m' }) });
+        console.log('ready');
+    } else console.log('engine   Claude (local model starts when you pick it in the UI)');
+
+    if (await ping(`${url}/api/state`)) console.log('server   already running');
+    else {
+        p.server = bg(process.execPath, [join(root, 'src', 'server.js')], 'server.log');
+        writeFileSync(pidFile, JSON.stringify(p));
+        if (!await until(`${url}/api/state`, 10)) return console.error('Server did not come up, see .state/server.log');
+        console.log('server   started');
+    }
+    const app = { brave: 'Brave Browser', chrome: 'Google Chrome' }[browser];
+    spawnSync('open', app ? ['-a', app, url] : [url]);
+    console.log(`ui       ${url}`);
+}
+
+async function stop() {
+    const p = pids();
+    if (p.server && alive(p.server)) { process.kill(p.server); console.log('server   stopped'); }
+    if (await ping(`${cfg.ollama}/api/tags`)) { spawnSync('ollama', ['stop', cfg.model]); console.log('model    unloaded'); }
+    // an Ollama that was already running before "streaker start" is not ours to kill
+    if (p.ollama && alive(p.ollama)) { process.kill(p.ollama); console.log('ollama   stopped'); }
+    writeFileSync(pidFile, '{}');
+}
+
+async function status() {
+    const o = await ping(`${cfg.ollama}/api/tags`), s = await ping(`${url}/api/state`);
+    let loaded = '';
+    if (o) try { loaded = execFileSync('ollama', ['ps']).toString().includes(cfg.model) ? ' (model loaded)' : ' (model not loaded)'; } catch {}
+    console.log(`ollama   ${o ? 'up' + loaded : 'down'}\nserver   ${s ? 'up at ' + url : 'down'}`);
+}
+
+const rest = process.argv.slice(3);
+const cmd = process.argv[2], arg = rest.find(a => a !== '--local');
+if (cmd === 'start') await start(arg, rest.includes('--local'));
+else if (cmd === 'stop') await stop();
+else if (cmd === 'status') await status();
+else console.log('usage: streaker start [brave|chrome] [--local] | stop | status');
