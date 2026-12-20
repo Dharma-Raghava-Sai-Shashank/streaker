@@ -48,6 +48,8 @@
     <div class="set" id="set"></div>
     <div class="qt" id="qt"></div>
     <span class="note" id="note"></span>
+    <button class="chip" id="choose" hidden title="Pick any contest and any problem yourself">Pick problem</button>
+    <button class="chip" id="resume" hidden title="Make this saved run the open one again and carry on">Resume</button>
     <button class="chip" id="follow" hidden>Follow live</button>
     <button class="chip" id="probbtn" title="Show the problem beside the steps">Problem</button>
     <button class="chip" id="side">History</button>
@@ -66,22 +68,32 @@
             <div class="pane" id="pane"></div>
         </div>
         <div class="dock">
-            <div class="quick" id="quick"></div>
-            <div class="talk" id="talk" title="Space opens the conversation">
+            <div class="talk" id="talk" title="Open the conversation (Space)">
                 <span class="orb" id="orb"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg></span>
                 <div class="last" id="last"></div>
                 <kbd>Space</kbd>
             </div>
+            <div class="quick" id="quick"></div>
         </div>
     </section>
 </main>
 
+<div class="veil" id="chooser" hidden>
+    <div class="card chooser">
+        <div class="dhead"><b>Pick a problem</b><small id="ccount"></small></div>
+        <div class="cbar"><input id="cq" placeholder="Search: contest number, name, or a problem like 1822G2" autocomplete="off" spellcheck="false">
+            <button class="chip on" id="cleft" title="Hide contests where nothing is left to solve">With work left</button><button class="chip" id="cnew" title="Change the order">Oldest first</button>
+            <button class="chip" id="cdef" title="Go back to the oldest unsolved problem">Use default</button></div>
+        <div id="clist"></div>
+    </div>
+</div>
 <div class="veil" id="veil" hidden>
     <div class="card dlg">
-        <div class="dhead"><b>Conversation</b><small id="dstate"></small></div>
+        <div class="dhead"><div class="dt"><b>Conversation</b><span id="dtitle"></span></div><small id="dstate"></small><button class="dx" id="dclose" title="Close (Esc)">✕</button></div>
         <div class="msgs" id="msgs"></div>
         <div class="dmsg" id="dmsg" hidden></div>
         <div class="meter" id="meter" hidden><i></i></div>
+        <div class="quick dq" id="dquick"></div>
         <form class="say" id="say">
             <span class="orb big" id="mic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
             <textarea id="box" rows="1" placeholder="Press Space to talk, or click here to type"></textarea>

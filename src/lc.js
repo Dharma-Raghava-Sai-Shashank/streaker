@@ -22,6 +22,21 @@ const scpt = name => `on run argv
             end repeat
             if t is not missing value then exit repeat
         end repeat
+        -- a tab the browser put to sleep never answers: swap it for a fresh one instead of hanging on it
+        if t is not missing value then
+            set ok to false
+            try
+                with timeout of 4 seconds
+                    if (execute t javascript "1") is not missing value then set ok to true
+                end timeout
+            end try
+            if not ok then
+                try
+                    close t
+                end try
+                set t to missing value
+            end if
+        end if
         if t is missing value then
             if (count windows) = 0 then make new window
             set w to front window

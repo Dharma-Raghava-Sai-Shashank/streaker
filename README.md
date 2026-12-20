@@ -7,7 +7,8 @@ A local practice companion for LeetCode and Codeforces. One command starts it, a
   each one step by step (problem, breakdown, examples, thinking, approach, code), runs the samples and submits.
   **Surge** goes straight to code, samples, submit.
 - **Codeforces**: one problem per run from your last 300 Div. 2 / Div. 3 / Educational contests, oldest unfinished
-  first, rated 2300 or below. Claude explains, you talk it through, it codes and stress-tests. You submit yourself.
+  first (or any you pick), rated 2300 or below. Claude explains, you talk it through, it codes and stress-tests. You
+  review, edit and press Submit.
 - **Two engines**: a local model (Ollama, free, offline) or Claude (your Claude Code login, Sonnet or Opus).
   Codeforces always uses Claude.
 - **Talk to it**: press Space to ask by voice, replies are read aloud.
@@ -66,6 +67,24 @@ In the header:
   model without stopping Streaker. On Claude, pick **Sonnet** or **Opus** (remembered per source).
 - Language, question mix, Surge and Dry run (no submit) for LeetCode; Autopilot for Codeforces.
 
+**Resume**: every run in History has a Resume button, and so does any old run you open. Codeforces continues the
+same Claude conversation (if it has expired, Claude is caught up from the saved steps and chat). LeetCode keeps the
+finished steps and works the unfinished or failed questions again.
+
+**Edit, run, submit**: on the Verdict step press Edit code. The editor takes the whole page: Tab and Shift Tab indent,
+Enter keeps the indent, brackets and quotes close themselves, Cmd / comments lines, Cmd Z undoes, and one button
+removes every comment. On Codeforces the edit is only a copy for submitting, your `.cpp` file is never changed. Run
+samples takes you back to the Verdict step, compiles that copy on your machine and runs the statement's samples; then
+Submit sends exactly that copy and the verdict shows on the same page. On LeetCode an edit is kept as its own attempt
+that you can run on the samples or submit.
+
+**Pick any problem** (Codeforces): "Pick problem" lists every contest in your window with one tile per problem, green
+for solved. Search by contest number, name or a problem id like `1822G2`. Clicking a problem opens it right away;
+clicking one you already solved in Streaker opens that saved run with every step. Without a pick, Start takes the
+oldest unfinished contest and its lowest unsolved problem.
+
+**History**: every run is listed by problem. Click one to read all its steps again, or Resume to carry on.
+
 Keys: **Space** opens the conversation, Space again records, Space again sends. **Esc** closes. **/** to type.
 **← →** move between steps, **F** follows the live step.
 
@@ -77,8 +96,12 @@ you don't have them. Edit that `CLAUDE.md` to your own template and style; keep 
 `cpp` code block, new solution files start from it.
 
 Streaker creates `<Index>_<Name>.cpp` plus a CPH `.prob` file, so the
-[CPH](https://github.com/agrawal-d/cph) extension in VS Code shows the samples. Submit with CPH; Streaker reads the
-verdict from the public API. It never submits to Codeforces itself.
+[CPH](https://github.com/agrawal-d/cph) extension in VS Code shows the samples.
+
+Submitting is always your click, one submission per click: Submit on the page fills in the contest's own submit form
+in your signed-in browser tab (you must be signed in to codeforces.com in that browser). CPH still works for the file.
+Streaker never submits on its own, and the verdict is read from the public API. `cf.lang` in the config picks the
+compiler when Codeforces has no C++ one remembered for you (default `G++20`).
 
 ## Config (`config.json`, yours, not in git)
 
@@ -89,7 +112,7 @@ verdict from the public API. It never submits to Codeforces itself.
 | `claude.lcModel`, `claude.cfModel` | `sonnet` or `opus` |
 | `lang`, `mix` | LeetCode language and mix (`e2m` or `mh`) |
 | `maxRepairs`, `maxSubmits`, `maxSwaps`, `submitGapMs`, `dailySubmitCap` | LeetCode limits |
-| `cf.handle`, `cf.categories`, `cf.maxRating`, `cf.contests`, `cf.root` | Codeforces picker and folder |
+| `cf.handle`, `cf.categories`, `cf.maxRating`, `cf.contests`, `cf.root`, `cf.lang` | Codeforces picker, folder, compiler |
 | `voice` | Read-aloud on/off, macOS voice name, rate |
 
 ## How it works

@@ -39,7 +39,7 @@ export function run(opts, on = {}) {
         p.on('close', code => {
             if (opts.signal?.aborted) return rej(new Error('stopped'));
             if (!done) return rej(new Error(`Claude CLI exited (${code}): ${err.trim().slice(0, 300) || 'no result'}`));
-            if (done.is_error) return rej(new Error(`Claude: ${String(done.result || done.subtype).slice(0, 300)}`));
+            if (done.is_error) return rej(new Error(`Claude: ${String(done.result || err.trim() || done.subtype).slice(0, 300)}`));
             res({ text: out || done.result || '', sessionId: done.session_id, cost: done.total_cost_usd || 0 });
         });
     });

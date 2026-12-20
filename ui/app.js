@@ -13,7 +13,7 @@ const STEPS = {
     cf: [['question', 'Problem'], ['goal', 'Goal'], ['approach', 'Approach'], ['dry', 'Dry run'], ['code', 'Code'], ['samples', 'Samples'], ['stress', 'Stress'], ['done', 'Verdict']],
 };
 const EXPLAIN = ['brief', 'examples', 'thinking', 'approach'];
-const WHY = { first: 'first try', samples: 'fix after samples', submit: 'fix after submit' };
+const WHY = { first: 'first try', samples: 'fix after samples', submit: 'fix after submit', edit: 'your edit' };
 const STATUS = { queued: 'queued', solving: 'solving', accepted: 'accepted', verified: 'samples pass', failed: 'failed', skipped: 'skipped', ready: 'ready to submit' };
 const ls = localStorage;
 
@@ -22,13 +22,15 @@ const S = {
     live: null,          // the run the server is working on (or last worked on)
     old: null,           // a past run opened from history
     view: { qi: 0, step: 'question', att: 0 },
-    follow: true, hist: [], wide: ls.wide !== '0', prob: ls.prob === '1', dlg: false, draft: '', rec: 'idle', err: '',
+    follow: true, edit: null, act: '', pick: null, all: null, chooser: false, cleft: true, cnew: false, hist: [], wide: ls.wide !== '0', prob: ls.prob === '1', dlg: false, draft: '', rec: 'idle', err: '',
     src: ls.src, eng: ls.eng, cm: { lc: ls.cm_lc, cf: ls.cm_cf }, lang: ls.lang, mix: ls.mix, dry: ls.dry === '1', surge: ls.surge === '1', auto: ls.auto === '1',
 };
-const run = () => S.old || S.live;
+// "home" (a click on the Streaker name) puts the open run aside and shows the start screen with the recent work
+const run = () => S.home && !going(S.live) ? null : S.old || S.live;
 const going = r => !!r && (r.status === 'picking' || r.status === 'running');
 const srcOf = r => r?.source || 'lc';
 const isCf = () => S.src === 'cf';
+const isCfRun = () => srcOf(run()) === 'cf';
 
 /* ---------- text rendering ---------- */
 
@@ -115,7 +117,7 @@ function stepState(r, q, qi, key) {
     let st = 'todo';
     if (key === 'question') st = q.statement ? 'done' : 'todo';
     else if (srcOf(r) === 'cf') {
-        if (key === 'done') st = q.verdict ? (q.verdict.ok ? 'good' : 'bad') : q.steps.done?.done ? 'done' : 'todo';
+        if (key === 'done') st = q.verdict && !q.verdict.pending ? (q.verdict.ok ? 'good' : 'bad') : q.steps.done?.done ? 'done' : 'todo';
         else if (q.steps[key]) st = q.steps[key].done ? 'done' : 'todo';
         else if (key === 'code' && q.steps.samples) st = 'done';
     }
@@ -161,9 +163,9 @@ function renderTop() {
     }
 
     const b = $('#go'), busy = going(S.live);
-    b.textContent = busy ? 'Stop' : cf ? (S.cf?.next ? `Solve ${S.cf.next.contest.id}${S.cf.next.index}` : 'Start') : 'Start';
+    b.textContent = busy ? 'Stop' : cf ? (pickId() ? `Solve ${pickId()}` : 'Start') : 'Start';
     b.className = `go${busy ? ' stop' : ''}`;
-    b.disabled = !busy && !(cf ? sys?.claude && S.cf?.next : S.lc?.isSignedIn && (eng === 'local' || sys?.claude));
+    b.disabled = !busy && !(cf ? sys?.claude && pickId() : S.lc?.isSignedIn && (eng === 'local' || sys?.claude));
 
     const msg = S.err || (!cf && S.lc && !S.lc.ok ? S.lc.error : !cf && S.lc && !S.lc.isSignedIn ? `Sign in to leetcode.com in ${S.lc.browser}, then reload this page.` : S.live?.status === 'error' ? S.live.error : '');
     $('#banner').hidden = !msg;
@@ -175,11 +177,13 @@ function renderTop() {
 function renderHist() {
     const cur = run()?.id;
     $('#hist').innerHTML = S.hist.length ? S.hist.map(r => {
-        const [d, t] = r.id.split('_'), cf = srcOf(r) === 'cf', q0 = r.questions[0];
+        const [d, t] = r.id.split('_'), cf = srcOf(r) === 'cf', q0 = r.questions[0], when = `${d.slice(5)} ${t.slice(0, 2)}:${t.slice(2, 4)}`;
         const ok = r.questions.filter(q => q.status === 'accepted' || q.status === 'verified').length;
-        const line = cf ? `CF ${q0 ? esc(q0.frontendId || q0.slug) : ''} · ${q0 ? STATUS[q0.status] : r.status}` : `LC · ${esc(r.lang)}${r.surge ? ' · surge' : ''} · ${ok}/${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}`;
-        return `<div class="hrow${r.id === cur ? ' on' : ''}" data-id="${r.id}">
-            <b>${d}</b><small>${t.slice(0, 2)}:${t.slice(2, 4)} · ${line}${going(r) ? ' · live' : ''}</small>
+        // the row says what was solved, not just when
+        const name = cf ? (q0 ? `${esc(q0.frontendId || q0.slug)} · ${esc(q0.title || '')}` : 'Codeforces') : r.questions.length ? r.questions.map(q => esc(q.frontendId)).join(', ') : 'LeetCode';
+        const line = cf ? `${when} · ${q0 ? STATUS[q0.status] : r.status}` : `${when} · LeetCode${r.surge ? ' surge' : ''} · ${ok}/${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}`;
+        return `<div class="hrow${r.id === cur ? ' on' : ''}" data-id="${r.id}" title="${esc(r.questions.map(q => `${q.frontendId} ${q.title}`).join('\n'))}\nClick to see every step">
+            <b>${name}</b>${going(r) ? '' : `<button class="rs" data-resume="${r.id}" title="Carry on with this run">Resume</button>`}<small>${line}${going(r) ? ' · live' : ''}</small>
             <div class="dots">${r.questions.map(q => `<i class="${q.status}"></i>`).join('')}</div></div>`;
     }).join('') : '<div class="empty">No runs yet.</div>';
 }
@@ -216,8 +220,214 @@ function renderRail() {
     n.textContent = !r ? '' : busy ? (r.note || (r.cur ? '' : 'Working')) : r.status === 'waiting' ? (q?.status === 'ready' ? 'Ready: submit it with CPH' : 'Your turn') : r.status === 'done' ? 'Finished' : r.status === 'stopped' ? 'Stopped' : r.status === 'error' ? 'Hit an error' : '';
     n.classList.toggle('busy', busy && !!n.textContent);
     $('#follow').hidden = !(going(S.live) && (!S.follow || S.old));
+    // Resume sits on the open question too, whenever it was left in the middle; a finished one does not need it
+    const left = r && (srcOf(r) === 'cf' ? !!qs[0] && !['accepted', 'skipped'].includes(qs[0].status) && !!qs[0].statement
+        : qs.some(x => !['accepted', 'verified'].includes(x.status) && !(x.status === 'skipped' && x.note)));
+    $('#resume').hidden = !left || going(S.live) || (!S.old && srcOf(r) === 'cf' && qs[0].status === 'ready');
+    $('#choose').hidden = !isCf() || going(S.live);
+    $('#choose').classList.toggle('on', !!S.pick);
+    $('#choose').textContent = S.pick ? `Picked ${pickId()}` : 'Pick problem';
     $('#side').classList.toggle('on', !S.wide);
     $('#probbtn').classList.toggle('on', S.prob);
+}
+
+/* ---------- editor: a textarea typed over a highlighted copy, so it edits like an editor and looks like the code view ---------- */
+
+const edKey = (r, qi, att) => `${r.id}|${qi}|${srcOf(r) === 'cf' ? 'file' : att}`;
+const canEdit = r => !!r && r === S.live && !S.old && !going(r);
+
+function stripComments(code, lang) {
+    const py = lang === 'python3', X = '\u0000';
+    let out = '', i = 0;
+    const toEol = () => { while (i < code.length && code[i] !== '\n') i++; out += X; };
+    while (i < code.length) {
+        const c = code[i], d = code[i + 1];
+        if (c === '"' || c === "'") {
+            // strings are copied whole, a // or # inside one is not a comment
+            const q = py && code.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+            let j = i + q.length;
+            while (j < code.length && !code.startsWith(q, j) && (q.length === 3 || code[j] !== '\n')) j += code[j] === '\\' ? 2 : 1;
+            j = Math.min(code.length, j + q.length);
+            out += code.slice(i, j); i = j;
+        }
+        else if (py ? c === '#' : c === '/' && d === '/') toEol();
+        else if (!py && c === '/' && d === '*') {
+            const j = code.indexOf('*/', i + 2), end = j < 0 ? code.length : j + 2;
+            out += code.slice(i, end).split('\n').map(() => X).join('\n'); i = end;
+        }
+        else { out += c; i++; }
+    }
+    // a line that held nothing but a comment goes away completely
+    return out.split('\n').filter(l => !(l.includes(X) && !l.replaceAll(X, '').trim()))
+        .map(l => l.replaceAll(X, '').replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+}
+
+function edHtml(r, q) {
+    const cf = srcOf(r) === 'cf';
+    return `<div class="tabs edbar"><span class="file">${esc(cf ? q.base : q.slug)}</span><span class="edst" id="edst"></span>
+        <button class="tab r" id="edstrip" title="Delete every comment">Remove comments</button>
+        <button class="tab" id="edrevert" title="${cf ? 'Throw the edits away and go back to the code in your file' : 'Back to the last saved version'}">Revert</button>
+        ${cf ? '<button class="tab go2" id="edrun" title="Go back to the Verdict page and run this copy on the samples">Run samples</button>'
+            : '<button class="tab" id="edrun" title="Run this code on the LeetCode samples">Run samples</button><button class="tab go2" id="edsubmit" title="Run the samples, then submit this code to LeetCode">Submit</button>'}
+        <button class="tab" id="edclose">Close</button></div>
+        <div class="ed"><div class="gut" id="gut"></div><div class="edscroll"><div class="edin"><pre class="code" id="edhl"></pre><textarea id="edta" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div></div>
+        <div class="edhint"><kbd>Tab</kbd> indent · <kbd>⇧Tab</kbd> outdent · <kbd>⌘/</kbd> comment · <kbd>⌘Z</kbd> undo · <kbd>Esc</kbd> leave the editor</div>`;
+}
+
+// what a sample run found, as cards (compile error, or each sample with its output against the expected one)
+const sampleHtml = (sr, only) => !sr ? '' : sr.error ? `<pre class="err">${esc(sr.error)}</pre>`
+    : `<div class="cases">${sr.cases.filter(c => !only || !c.ok).map((c, i) => `<div class="case ${c.ok ? 'ok' : 'no'}"><div class="hd"><span>Sample ${sr.cases.indexOf(c) + 1}</span><span class="st ${c.ok ? 'accepted' : 'failed'}">${c.ok ? 'pass' : 'mismatch'}</span></div>
+        <div class="kv"><span>input</span><div>${esc(c.input)}</div><span>output</span><div>${esc(c.out)}</div><span>expected</span><div>${esc(c.exp)}</div></div></div>`).join('')}</div>`;
+
+function edStatus(msg, bad) {
+    const el = $('#edst'), e = S.edit;
+    if (!el || !e) return;
+    if (msg !== undefined) { e.msg = msg; e.bad = !!bad; }
+    const dirty = e.text !== e.orig;
+    el.textContent = e.msg || (isCfRun() ? (dirty ? 'Edited copy, only for the submit. Your file stays as it is.' : 'Same as your file') : dirty ? 'Unsaved changes' : 'Saved');
+    el.className = `edst${e.bad ? ' bad' : dirty && !e.msg ? ' dirty' : ''}`;
+}
+
+function edPaint() {
+    const e = S.edit, n = e.text.split('\n').length, g = $('#gut');
+    $('#edhl').innerHTML = `${hl(e.text, e.lang, false)}\n`;
+    if (+g.dataset.n !== n) { g.dataset.n = n; g.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
+    edStatus();
+}
+
+function edMount() {
+    const ta = $('#edta'), e = S.edit;
+    ta.value = e.text;
+    edPaint();
+    ta.oninput = () => { e.text = ta.value; e.msg = ''; e.bad = false; edPaint(); };
+    ta.onkeydown = edKeys;
+    if (e.focus) { ta.focus({ preventScroll: true }); ta.setSelectionRange(e.sel[0], e.sel[1]); }
+}
+
+const PAIRS = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'" };
+// every change goes through insertText, so Cmd Z walks back through them like any other typing
+const edPut = (ta, from, to, text, a, b) => {
+    ta.setSelectionRange(from, to);
+    document.execCommand(text ? 'insertText' : 'delete', false, text);
+    ta.setSelectionRange(a, b ?? a);
+};
+
+function edKeys(e) {
+    const ta = e.target, v = ta.value, a = ta.selectionStart, b = ta.selectionEnd, mod = e.metaKey || e.ctrlKey, k = e.key;
+    const ls = v.lastIndexOf('\n', a - 1) + 1;
+    // the whole lines touched by the selection
+    const block = () => { let le = v.indexOf('\n', b > a && v[b - 1] === '\n' ? b - 1 : b); if (le < 0) le = v.length; return [le, v.slice(ls, le).split('\n')]; };
+    const lines = fn => { const [le, l] = block(), t = fn(l).join('\n'); if (t !== v.slice(ls, le)) edPut(ta, ls, le, t, ls, ls + t.length); };
+    const stop = () => e.preventDefault();
+
+    if (mod && k === 's') { stop(); edSend(isCfRun() ? 'run' : 'save'); }
+    else if (mod && k === '/') {
+        stop();
+        const tok = S.edit.lang === 'python3' ? '#' : '//', re = new RegExp(`^(\\s*)${tok} ?`);
+        lines(l => {
+            const real = l.filter(x => x.trim());
+            if (real.length && real.every(x => re.test(x))) return l.map(x => x.replace(re, '$1'));
+            const ind = Math.min(...real.map(x => x.match(/^\s*/)[0].length));
+            return l.map(x => x.trim() ? `${x.slice(0, ind)}${tok} ${x.slice(ind)}` : x);
+        });
+    }
+    else if (mod || e.altKey) return;
+    else if (k === 'Tab') {
+        stop();
+        if (a === b && !e.shiftKey) return edPut(ta, a, a, ' '.repeat(4 - (a - ls) % 4), a + 4 - (a - ls) % 4);
+        lines(l => l.map(x => e.shiftKey ? x.replace(/^( {1,4}|\t)/, '') : x ? `    ${x}` : x));
+    }
+    else if (k === 'Enter') {
+        stop();
+        const ind = v.slice(ls, a).match(/^[ \t]*/)[0], prev = v[a - 1];
+        const deeper = '{(['.includes(prev || ' ') || (S.edit.lang === 'python3' && prev === ':');
+        // Enter between a fresh pair of braces opens a block
+        if (a === b && deeper && PAIRS[prev] === v[a]) edPut(ta, a, a, `\n${ind}    \n${ind}`, a + 5 + ind.length);
+        else { const t = `\n${ind}${deeper ? '    ' : ''}`; edPut(ta, a, b, t, a + t.length); }
+    }
+    else if (a === b && ')]}"\''.includes(k) && v[a] === k) { stop(); ta.setSelectionRange(a + 1, a + 1); }          // type over the closer that is already there
+    else if (PAIRS[k] && a !== b) { stop(); edPut(ta, a, b, k + v.slice(a, b) + PAIRS[k], a + 1, b + 1); }                // wrap the selection
+    else if (PAIRS[k] && (!v[a] || /[\s)\]};,]/.test(v[a])) && !((k === '"' || k === "'") && /[\w\\]/.test(v[a - 1] || ''))) { stop(); edPut(ta, a, a, k + PAIRS[k], a + 1); }
+    else if (k === 'Backspace' && a === b && a > 0) {
+        if (PAIRS[v[a - 1]] && PAIRS[v[a - 1]] === v[a]) { stop(); edPut(ta, a - 1, a + 1, '', a - 1); }
+        // inside the indentation, backspace goes back one indent stop
+        else if (a > ls && /^ +$/.test(v.slice(ls, a))) { stop(); const n = (a - ls - 1) % 4 + 1; edPut(ta, a - n, a, '', a - n); }
+    }
+}
+
+async function edSend(action) {
+    const e = S.edit, r = run(), qi = S.view.qi;
+    if (srcOf(r) === 'cf') {
+        // Codeforces: leave the editor, and the Verdict page runs this copy on the samples
+        S.edit = null; S.view.step = 'done'; S.follow = false;
+        return cfAct('run', e.text);
+    }
+    if (e.busy) return;
+    e.busy = true;
+    edStatus(action === 'save' ? 'Saving' : 'Sending to LeetCode');
+    try {
+        const text = e.text;
+        await api('/api/code', { qi, code: text, action });
+        e.orig = text;
+        if (action !== 'save') { S.edit = null; S.follow = true; }
+        else {
+            // on LeetCode an edit is kept as its own attempt
+            S.live = await api(`/api/runs/${r.id}`);
+            S.view.att = S.live.questions[qi].attempts.length - 1;
+            e.key = edKey(S.live, qi, S.view.att);
+            edStatus('Saved as your own attempt');
+        }
+    } catch (x) { edStatus(x.message, true); }
+    e.busy = false;
+    render();
+}
+
+// Run samples / Submit / Discard on the Verdict page. With code: that edited copy becomes what gets run and submitted.
+async function cfAct(action, code) {
+    S.act = action; S.err = ''; S.caseOpen = undefined; render();
+    try { await api('/api/code', code === undefined ? { action } : { code, action }); } catch (x) { S.err = x.message; }
+    S.act = ''; render();
+}
+
+// step 7 as the page shows it: the approach and the complexity, without the housekeeping lines
+const wrapUp = t => String(t || '').split('\n').filter(l => !/^\s*(?:[-*]\s*)?\**\s*(files?|clean-?up|temp files?)\b/i.test(l)).join('\n');
+
+/* ---------- choosing a contest and a problem yourself ---------- */
+
+const pickId = () => S.pick ? `${S.pick.cid}${S.pick.index}` : S.cf?.next ? `${S.cf.next.contest.id}${S.cf.next.index}` : '';
+
+async function openChooser() {
+    S.chooser = true; render();
+    if (!S.all) { try { S.all = (await api('/api/cf/all')).contests; } catch (e) { S.err = e.message; S.chooser = false; } render(); }
+    $('#cq')?.focus();
+}
+
+function renderChooser() {
+    const el = $('#chooser');
+    el.hidden = !S.chooser;
+    if (!S.chooser) return;
+    $('#cleft').classList.toggle('on', S.cleft);
+    $('#cnew').textContent = S.cnew ? 'Newest first' : 'Oldest first';
+    const list = $('#clist');
+    if (!S.all) { list.innerHTML = '<div class="wait"><i class="spin"></i>Reading the contests</div>'; return; }
+    const words = $('#cq').value.toLowerCase().split(/\s+/).filter(Boolean), nx = S.cf?.next;
+    // a search matches the contest (number or name) or any of its problems (index, id like 1822G2, name)
+    let rows = S.all.filter(c => (!S.cleft || c.left) && words.every(w => `${c.id} ${c.name}`.toLowerCase().includes(w) || c.problems.some(p => `${c.id}${p.index} ${p.name}`.toLowerCase().includes(w))));
+    if (S.cnew) rows = rows.slice().reverse();
+    const cur = pickId();
+    $('#ccount').textContent = `${rows.length} contest${rows.length === 1 ? '' : 's'}${rows.length > 60 ? ' · showing the first 60, search to narrow it down' : ''}`;
+    const kind = p => p.solved ? 'solved' : p.skipped ? 'skipped' : p.over ? 'over' : 'todo';
+    // newest saved run per problem, so a solved one can be opened to see how it went
+    const saved = {};
+    for (const r of S.hist) if (srcOf(r) === 'cf' && r.questions[0] && !saved[r.questions[0].slug]) saved[r.questions[0].slug] = r.id;
+    const tip = { solved: 'solved, click to solve it again', skipped: 'skipped earlier', over: 'above your rating cap or unrated', todo: 'not solved yet' };
+    list.innerHTML = rows.slice(0, 60).map(c => {
+        const done = c.problems.filter(p => p.solved).length, isNext = nx?.contest.id === c.id;
+        return `<div class="crow${isNext ? ' nx' : ''}${c.left ? '' : ' full'}">
+            <div class="cinfo"><div class="cn">${esc(c.name)}</div>
+                <div class="cm"><span>#${c.id}</span><span class="bar2"><i style="width:${Math.round(100 * done / c.problems.length)}%"></i></span><span>${done} of ${c.problems.length} solved</span>${c.left ? `<span class="left">${c.left} to solve</span>` : ''}${isNext ? '<span class="tag">default</span>' : ''}</div></div>
+            <div class="cps">${c.problems.map(p => `<button class="pc ${kind(p)}${`${c.id}${p.index}` === cur ? ' cur' : ''}" data-pick="${c.id}|${esc(p.index)}" ${p.solved && saved[`${c.id}${p.index}`] ? `data-run="${saved[`${c.id}${p.index}`]}"` : ''} title="${esc(p.name)} · ${p.rating || 'unrated'} · ${p.solved && saved[`${c.id}${p.index}`] ? 'solved here, click to see every step' : tip[kind(p)]}"><b>${esc(p.index)}</b><span>${p.rating || '–'}</span>${p.solved && saved[`${c.id}${p.index}`] ? '<u></u>' : ''}</button>`).join('')}</div></div>`;
+    }).join('') || '<div class="empty">No contest matches that.</div>';
 }
 
 /* ---------- stage ---------- */
@@ -226,7 +436,8 @@ function lcPane(r, q, qi, live) {
     const { step, att } = S.view;
     const a = q.attempts[Math.min(att, q.attempts.length - 1)];
     if (!a) return `<div class="wait">${live ? '<i class="spin"></i>Working' : 'Nothing here yet.'}</div>`;
-    const tabs = `<div class="tabs">${q.attempts.map((x, i) => `<button class="tab${x === a ? ' on' : ''}" data-att="${i}">Attempt ${x.n} · ${WHY[x.why]}</button>`).join('')}${step === 'code' && a.done ? '<button class="tab r" id="copy">Copy</button>' : ''}</div>`;
+    const tabs = `<div class="tabs">${q.attempts.map((x, i) => `<button class="tab${x === a ? ' on' : ''}" data-att="${i}">Attempt ${x.n} · ${WHY[x.why]}</button>`).join('')}${step === 'code' && a.done ? `${canEdit(r) ? '<button class="tab r" id="edit" title="Change the code yourself, then run or submit it">Edit</button>' : ''}<button class="tab${canEdit(r) ? '' : ' r'}" id="copy">Copy</button>` : ''}</div>`;
+    if (step === 'code' && S.edit?.key === edKey(r, qi, S.view.att)) return edHtml(r, q);
     if (step === 'code') {
         const typing = live && !a.done;
         return `${tabs}<pre class="code num${typing ? ' caret' : ''}" id="live">${hl(a.done ? a.code : (liveCode(a.text) || a.text), r.lang)}</pre>`;
@@ -249,17 +460,52 @@ function lcPane(r, q, qi, live) {
             <div class="kv"><span>input</span><div>${esc(s.lastInput)}</div><span>output</span><div>${esc(s.got)}</div><span>expected</span><div>${esc(s.expected)}</div></div></div>` : ''}`;
 }
 
+const VI = {
+    ok: '<svg viewBox="0 0 24 24" class="draw"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    no: '<svg viewBox="0 0 24 24" class="draw"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+    go: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    idle: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>',
+    wait: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>',
+};
+
+// The Verdict step: one status card (samples -> submit -> verdict), the sample results to click through, the wrap-up.
+function verdictHtml(r, q, s) {
+    const v = q.verdict, can = canEdit(r) && !!q.code, busy = S.act, running = busy === 'run' || !!q.sampleRun?.pending, sr = running ? null : q.sampleRun;
+    // a sample run made after the last submit is the news; otherwise the judge's word is
+    const judged = (v || q.submitted) && !running && !(sr && sr.at > (q.submitted || 0));
+    const [state, icon, title, sub] = running ? ['work', 'wait', 'Running the samples', 'Compiling your code and checking each sample']
+        : busy === 'submit' ? ['work', 'go', 'Submitting', 'Sending it to Codeforces through your browser']
+        : judged && (!v || v.pending) ? ['work', 'wait', v?.msg || 'Submitted', 'Codeforces is judging it']
+        : judged && v.ok ? ['ok', 'ok', 'Accepted', `All ${v.test} tests passed`]
+        : judged ? ['no', 'no', v.msg, `on test ${v.test}`]
+        : sr?.error ? ['no', 'no', 'Compilation error', 'Fix it in the editor and run the samples again']
+        : sr && !sr.ok ? ['no', 'no', 'A sample does not match', 'Compare the output below, or submit if any valid answer is accepted']
+        : sr ? ['go', 'go', 'Samples passed', `${sr.cases.length} of ${sr.cases.length}. Ready to submit`]
+        : q.code ? ['idle', 'idle', 'Ready to submit', 'Run the samples first, then submit'] : ['idle', 'wait', 'Not there yet', 'The solution has not been written'];
+    const n1 = running ? 'on' : sr ? (sr.ok ? 'done' : 'bad') : judged ? 'done' : 'todo';
+    const n2 = busy === 'submit' ? 'on' : judged ? 'done' : 'todo';
+    const n3 = !judged ? 'todo' : !v || v.pending ? 'on' : v.ok ? 'done' : 'bad';
+    const track = `<div class="vtrack"><span class="vn ${n1}"><i></i>Samples</span><u class="${n1 === 'done' ? 'f' : ''}"></u><span class="vn ${n2}"><i></i>Submit</span><u class="${n2 === 'done' ? 'f' : ''}"></u><span class="vn ${n3}"><i></i>Verdict</span></div>`;
+    const stats = state === 'ok' ? `<div class="stats"><div class="stat"><b>${v.time} ms</b><small>time</small></div><div class="stat"><b>${v.memory} KB</b><small>memory</small></div><div class="stat"><b>${v.test}</b><small>tests</small></div></div>` : '';
+    const acts = !can ? '' : `<div class="row"><button class="btn" id="edit2" ${busy ? 'disabled' : ''}>Edit code${q.draft ? '<em title="You are working on an edited copy"></em>' : ''}</button>
+        <button class="btn" id="cfrun" ${busy || running ? 'disabled' : ''}>Run samples</button>
+        ${sr && !sr.error ? `<button class="btn${sr.ok ? ' pri glow' : ''}" id="cfsubmit" ${busy ? 'disabled' : ''}>Submit</button>` : ''}</div>`;
+    // each sample is a chip; clicking one opens its input, output and expected output
+    const open = sr?.cases.length ? (S.caseOpen ?? sr.cases.findIndex(c => !c.ok)) : -1, c = sr?.cases[open];
+    const cases = !sr ? '' : sr.error ? `<pre class="err vcerr">${esc(sr.error)}</pre>` : `<div class="vcs">${sr.cases.map((x, i) => `<button class="vc ${x.ok ? 'ok' : 'no'}${i === open ? ' on' : ''}" data-case="${i}">Sample ${i + 1}<b>${x.ok ? '✓' : '✕'}</b></button>`).join('')}</div>
+        ${c ? `<div class="case ${c.ok ? 'ok' : 'no'} vcd"><div class="kv"><span>input</span><div>${esc(c.input)}</div><span>output</span><div>${esc(c.out)}</div><span>expected</span><div>${esc(c.exp)}</div></div></div>` : ''}`;
+    // step 7's bullets ("Approach: ...", "Complexity: ...") become cards
+    const text = wrapUp(s?.text), bits = [...text.matchAll(/^\s*[-*]\s*\*\*(.+?):?\*\*:?\s*(.+)$/gm)];
+    const wrap = !s ? '' : bits.length ? `<div class="vwrap">${bits.map(m => `<div class="vw"><h4>${esc(m[1])}</h4><div class="prose">${md(m[2])}</div></div>`).join('')}</div>` : `<div class="prose wrap">${md(text)}</div>`;
+    return `<div class="vd ${state}"><div class="vring">${VI[icon]}</div><div class="vh">${esc(title)}</div><div class="vs">${esc(sub)}</div>${stats}${track}${acts}</div>${cases}${wrap}`;
+}
+
 function cfPane(r, q, live) {
     const { step } = S.view, s = q.steps[step];
-    if (step === 'code') return `<div class="tabs"><span class="file">${esc(q.base || '')}</span>${q.code ? '<button class="tab r" id="copy">Copy</button>' : ''}</div>
+    if (step === 'code' && q.code && S.edit?.key === edKey(r, 0, 0)) return edHtml(r, q);
+    if (step === 'code') return `<div class="tabs"><span class="file">${esc(q.base || '')}</span>${q.code ? `${canEdit(r) ? '<button class="tab r" id="edit" title="Change the code yourself before you submit">Edit</button>' : ''}<button class="tab${canEdit(r) ? '' : ' r'}" id="copy">Copy</button>` : ''}</div>
         ${q.code ? `<pre class="code num" id="code">${hl(q.code, 'cpp')}</pre>` : `<div class="wait">${live ? '<i class="spin"></i>Writing the solution' : 'No code yet. Say "code it" when you are ready.'}</div>`}`;
-    if (step === 'done') {
-        const v = q.verdict;
-        const card = v ? `<div class="verdict ${v.ok ? 'ok' : 'no'}"><div class="big">${esc(v.msg)}</div><small>${v.ok ? '' : `on test ${v.test}`}</small>
-                ${v.ok ? `<div class="stats"><div class="stat"><b>${v.time} ms</b><small>time</small></div><div class="stat"><b>${v.memory} KB</b><small>memory</small></div></div>` : ''}</div>`
-            : q.status === 'ready' ? `<div class="verdict wait"><div class="big">Ready to submit</div><small>Submit <b>${esc(q.base)}</b> with CPH. Streaker checks Codeforces every 20 seconds and shows the verdict here.</small><button class="btn" id="check">Check verdict now</button></div>` : '';
-        return `${card}${s ? `<div class="prose">${md(s.text)}</div>` : ''}`;
-    }
+    if (step === 'done') return verdictHtml(r, q, s);
     return `<div class="prose${live ? ' caret' : ''}" id="live">${md(s?.text)}</div>`;
 }
 
@@ -268,7 +514,22 @@ function samples(q) {
     return t.length ? `<h4>Samples</h4><div class="cases">${t.map(([i, o], k) => `<div class="case" style="animation-delay:${k * 70}ms"><div class="hd"><span>Sample ${k + 1}</span></div>
         <div class="kv"><span>input</span><div>${esc(i.trim())}</div>${o == null ? '' : `<span>output</span><div>${esc(o.trim())}</div>`}</div></div>`).join('')}</div>` : '';
 }
-const statement = q => `${q.tags?.length ? `<div class="tags">${q.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}<div class="prose">${md(q.statement)}</div>`;
+// Codeforces statements open with four boilerplate lines: the limits become two small tags, plain stdin/stdout is dropped
+function limits(text) {
+    const tags = [];
+    const body = String(text || '').replace(/^(time limit per test|memory limit per test|input|output): *(.*)\n/gim, (m, k, v) => {
+        k = k.toLowerCase();
+        if (k.startsWith('time')) tags.push(v.replace(/ seconds?/, ' s'));
+        else if (k.startsWith('memory')) tags.push(v.replace(/ megabytes?/, ' MB'));
+        else if (!/^standard (input|output)$/i.test(v.trim())) tags.push(`${k}: ${v.trim()}`);
+        return '';
+    });
+    return { tags, body };
+}
+const statement = q => {
+    const l = limits(q.statement), tags = [...(q.tags || []), ...l.tags];
+    return `${tags.length ? `<div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}<div class="prose">${md(l.body)}</div>`;
+};
 
 function paneHtml(r, q, qi) {
     const { step } = S.view, live = stepState(r, q, qi, step).st === 'live';
@@ -280,16 +541,51 @@ function paneHtml(r, q, qi) {
     return lcPane(r, q, qi, live);
 }
 
+// what was worked on lately, newest first, one card per problem (Codeforces) or per run (LeetCode)
+function recent() {
+    const cf = isCf(), seen = new Set();
+    // a problem tried more than once shows as its furthest run, at the place of its latest one
+    const rank = r => ['accepted', 'ready', 'solving'].indexOf(r.questions[0].status), best = {};
+    for (const r of S.hist) if (cf && srcOf(r) === 'cf' && r.questions.length) { const k = r.questions[0].slug, b = best[k]; if (!b || (rank(r) >= 0 && (rank(b) < 0 || rank(r) < rank(b)))) best[k] = r; }
+    const rows = S.hist.filter(r => (srcOf(r) === 'cf') === cf && r.questions.length && !going(r) && (!cf || (!seen.has(r.questions[0].slug) && seen.add(r.questions[0].slug)))).map(r => cf ? best[r.questions[0].slug] : r).slice(0, 6);
+    if (!rows.length) return '';
+    return `<div class="recent"><h4>Recently worked on</h4><div class="rcs">${rows.map(r => {
+        const [d, t] = r.id.split('_'), q = r.questions[0], when = `${d.slice(5)} ${t.slice(0, 2)}:${t.slice(2, 4)}`;
+        const ok = r.questions.filter(x => x.status === 'accepted' || x.status === 'verified').length;
+        const open = cf ? !['accepted', 'skipped'].includes(q.status) : r.questions.some(x => !['accepted', 'verified'].includes(x.status) && !(x.status === 'skipped' && x.note));
+        const st = cf ? q.status : ok === r.questions.length ? 'accepted' : ok ? 'solving' : 'failed';
+        return `<div class="rc ${st}" data-id="${r.id}" title="Open it and read every step"><i class="dot"></i>
+            <div class="rct"><b>${cf ? `${esc(q.frontendId)} · ${esc(q.title)}` : r.questions.map(x => esc(x.frontendId)).join(', ')}</b>
+            <small>${cf ? STATUS[q.status] : `${ok}/${r.questions.length} ${r.noSubmit ? 'verified' : 'accepted'}`} · ${when}</small></div>
+            ${open ? `<button class="rs" data-resume="${r.id}">Resume</button>` : ''}</div>`;
+    }).join('')}</div></div>`;
+}
+
 function hello() {
-    const keys = '<div class="kbd"><kbd>←</kbd> <kbd>→</kbd> steps · <kbd>Space</kbd> talk · <kbd>/</kbd> type · <kbd>F</kbd> follow live · <kbd>Esc</kbd> close, stop voice</div>';
+    const keys = '<div class="kbd"><kbd>←</kbd><kbd>→</kbd> steps<i></i><kbd>Space</kbd> talk<i></i><kbd>/</kbd> type<i></i><kbd>Esc</kbd> close</div>';
     if (isCf()) {
-        const n = S.cf?.next;
-        return `<div class="hello"><h2>${n ? 'Next up on Codeforces' : S.cf ? 'Nothing left to solve' : 'Reading your Codeforces progress'}</h2>
-            <p>One problem per run, oldest unfinished contest first, rated ${S.sys?.cfg.maxRating || 2300} or below. Claude explains it, you talk it through, then it codes in your style and stress-tests it. You submit.</p>
-            ${n ? `<div class="next"><b>${esc(n.contest.name)}</b><div class="set">${n.contest.problems.map(p => cfChip(n.contest, p, n.index)).join('')}</div>
-                <small>${S.cf.left} problems left in ${S.cf.contestsLeft} of the last ${S.cf.contests} contests</small></div>` : ''}${keys}</div>`;
+        const n = S.cf?.next, c = n?.contest, p = c?.problems.find(x => x.index === n.index);
+        if (!n) return `<div class="hello"><span class="eyebrow">Codeforces</span><h2>${S.cf ? 'Nothing left to solve' : 'Reading your progress'}</h2>${S.cf ? '<div class="hrow2"><button class="btn" id="choose2">Pick a problem</button></div>' : '<div class="wait" style="justify-content:center"><i class="spin"></i></div>'}${recent()}${keys}</div>`;
+        const saved = {};
+        for (const r of S.hist) if (srcOf(r) === 'cf' && r.questions[0] && !saved[r.questions[0].slug]) saved[r.questions[0].slug] = r.id;
+        // the contest as tiles: an open problem starts on click, one solved here opens its saved run
+        const tile = x => {
+            const id = `${c.id}${x.index}`, kind = x.solved ? 'solved' : x.skipped ? 'skipped' : x.over ? 'over' : 'todo', cur = x.index === n.index ? ' cur' : '';
+            const body = `<b>${esc(x.index)}</b><span>${x.rating || '–'}</span>`;
+            if (x.solved && saved[id]) return `<button class="pc ${kind}" data-pick="${c.id}|${esc(x.index)}" data-run="${saved[id]}" title="${esc(x.name)} · solved here, click to see every step">${body}<u></u></button>`;
+            if (kind === 'todo') return `<button class="pc ${kind}${cur}" data-pick="${c.id}|${esc(x.index)}" title="${esc(x.name)} · click to solve it">${body}</button>`;
+            return `<span class="pc ${kind}" title="${esc(x.name)}${x.solved ? ' · solved' : ''}">${body}</span>`;
+        };
+        return `<div class="hello"><span class="eyebrow">Next up · ${esc(c.name)}</span>
+            <h2>${esc(p.name)}</h2>
+            <div class="hmeta"><span>${c.id}${esc(p.index)}</span><span>rated ${p.rating}</span><span>${S.cf.left} left in ${S.cf.contestsLeft} contests</span></div>
+            <div class="htiles">${c.problems.map(tile).join('')}</div>
+            <div class="hrow2"><button class="btn pri glow big" id="go2" ${S.sys?.claude ? '' : 'disabled'}>Solve ${c.id}${esc(p.index)}</button><button class="btn big" id="choose2">Pick another</button></div>
+            ${recent()}${keys}</div>`;
     }
-    return `<div class="hello"><h2>Ready when you are</h2><p>Start a run and Streaker picks today's daily question plus a few unsolved ones, then solves each in front of you: brief, examples, thinking, approach, code, samples, submit. Ask anything in the chat as it goes.</p>${keys}</div>`;
+    return `<div class="hello"><span class="eyebrow">LeetCode</span><h2>Ready when you are</h2>
+        <div class="hmeta"><span>today's daily</span><span>plus unsolved picks</span><span>solved step by step</span></div>
+        <div class="hrow2"><button class="btn pri glow big" id="go2">Start</button></div>${recent()}${keys}</div>`;
 }
 
 const ABOUT = {
@@ -314,12 +610,21 @@ function renderStage() {
     // only rebuild the pane when its shape changes, so a token patch never restarts animations
     const liveStep = stepState(r, q, qi, S.view.step).st === 'live';
     const sig = [r.id, qi, S.view.step, S.view.att, liveStep, q.attempts.length, JSON.stringify(q.attempts.map(a => [a.done, a.run?.msg, a.submit?.msg, a.submit?.pending])),
-        q.statement ? 1 : 0, q.note || '', q.status, q.verdict?.id, (q.code || '').length, liveStep ? 0 : (q.steps[S.view.step]?.text || '').length].join('|');
-    if (pane.dataset.sig === sig) return;
+        q.statement ? 1 : 0, q.note || '', q.status, q.verdict?.id, q.verdict?.msg, q.submitted, q.sampleRun?.at, q.sampleRun?.pending, (q.draft || '').length, S.act, S.caseOpen, S.edit?.key === edKey(r, qi, S.view.att) ? 'E' : (q.code || '').length, canEdit(r), liveStep ? 0 : (q.steps[S.view.step]?.text || '').length].join('|');
+    // an open editor is not rebuilt by news from the server: that would cost it the cursor and its undo history
+    if (S.edit?.key === edKey(r, qi, S.view.att) && S.view.step === 'code' && $('#edta') && pane.dataset.ed === S.edit.key) return;
+    pane.dataset.ed = S.edit && S.view.step === 'code' ? S.edit.key : '';
+    if (pane.dataset.sig === sig && !(pane.dataset.ed && !$('#edta'))) return;
     pane.dataset.sig = sig;
+    // a rebuild must not cost the editor its cursor
+    const ta = $('#edta');
+    if (ta && S.edit) { S.edit.focus = document.activeElement === ta; S.edit.sel = [ta.selectionStart, ta.selectionEnd]; }
     const list = stepsFor(r), si = list.findIndex(x => x[0] === S.view.step), name = (list[si] || [])[1] || '';
     const wide = ['code', 'run', 'question'].includes(S.view.step);
     pane.innerHTML = `<div class="col${wide ? ' widecol' : ''}"><div class="phead"><h2>${name}</h2><small>${ABOUT[srcOf(r)][S.view.step] || ''}</small><span class="n">${si + 1} / ${list.length}</span></div>${paneHtml(r, q, qi)}</div>`;
+    if ($('#edta')) edMount();
+    // the editor gets the whole stage to itself
+    document.body.classList.toggle('editing', !!$('#edta'));
     if (liveStep) pane.scrollTop = pane.scrollHeight; else if (pane.dataset.at !== `${r.id}${qi}${S.view.step}`) pane.scrollTop = 0;
     pane.dataset.at = `${r.id}${qi}${S.view.step}`;
 }
@@ -340,6 +645,10 @@ function renderProb() {
 const curQ = () => { const r = run(); return r?.questions[Math.min(S.view.qi, (r?.questions.length || 1) - 1)]; };
 const mine = () => !S.old && run() === S.live;
 
+// a reply as one plain line: while it is being written the newest words, afterwards how it starts
+const flat = t => String(t || '').replace(/```[\s\S]*?(```|$)/g, ' (code) ').replace(/[`*#>_]/g, '').replace(/\s+/g, ' ').trim();
+const peek = m => { const t = flat(m.text); return m.live ? (t.length > 150 ? `… ${t.slice(-150)}` : t) : t.slice(0, 240); };
+
 function renderTalk() {
     const r = run(), q = curQ(), chat = q?.chat || [], cf = srcOf(r) === 'cf';
     const idle = mine() && q?.statement && !(cf && going(r));
@@ -348,7 +657,8 @@ function renderTalk() {
             ...(q.status !== 'accepted' && q.status !== 'skipped' ? [['Skip problem', '!skip']] : [])]
         : [['Why this approach?', 'Why does this approach work? Explain simply.'], ['Explain the code', 'Walk me through the code, block by block.'], ['Edge cases', 'Which edge cases matter here?'], ['Another way?', 'Is there another way to solve it? Compare briefly.']];
     const qh = quick.map(([name, text, main]) => `<button data-say="${esc(text)}"${main ? ' class="main"' : ''}>${name}</button>`).join('');
-    if ($('#quick').dataset.sig !== qh) { $('#quick').dataset.sig = qh; $('#quick').innerHTML = qh; }
+    // the bar keeps only the main action; the full set of quick replies sits in the dialog
+    if ($('#quick').dataset.sig !== qh) { $('#quick').dataset.sig = qh; $('#quick').innerHTML = quick.filter(x => x[2]).map(([name, text]) => `<button data-say="${esc(text)}" class="main">${name}</button>`).join(''); $('#dquick').innerHTML = qh; }
 
     // the latest exchange lives here, so the answer shows up in the flow once the dialog is gone
     let ci = -1;
@@ -360,9 +670,9 @@ function renderTalk() {
     const el = $('#last');
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
-    el.innerHTML = m ? `${you ? `<div class="you">You: ${esc(you)}</div>` : ''}<div class="prose${m.live ? ' caret' : ''}" id="lastp" data-ci="${ci}">${md(m.text)}</div>`
-        : `<div class="hint">${q?.statement ? 'Press Space to talk it through, or / to type. Ask for a hint, float an idea, or say code it.' : 'The conversation about each problem happens here.'}</div>`;
-    el.scrollTop = el.scrollHeight;
+    // one quiet line: the full exchange opens in the dialog
+    el.innerHTML = m ? `${you ? `<span class="you">You: ${esc(flat(you).slice(0, 60))}</span>` : ''}<span class="ans" id="lastp" data-ci="${ci}">${esc(peek(m))}</span>`
+        : `<div class="hint">${q?.statement ? 'Press Space to talk it through, or / to type.' : 'The conversation about each problem happens here.'}</div>`;
 }
 
 function renderDialog() {
@@ -370,8 +680,9 @@ function renderDialog() {
     if (veil.hidden === S.dlg) { veil.hidden = !S.dlg; $('#msgs').dataset.sig = ''; }
     if (!S.dlg) return;
     const r = run(), q = curQ(), chat = q?.chat || [], el = $('#msgs');
+    $('#dtitle').textContent = q?.title ? `${q.frontendId} · ${q.title}` : '';
     const st = $('#dstate');
-    st.textContent = S.rec === 'rec' ? 'Listening, press Space to send' : S.rec === 'busy' ? 'Writing down what you said' : 'Space to talk · Enter to send · Esc to close';
+    st.textContent = S.rec === 'rec' ? 'Listening, press Space to send' : S.rec === 'busy' ? 'Writing down what you said' : 'Space to talk · Enter to send';
     st.className = S.rec === 'rec' ? 'rec' : '';
     $('#mic').className = `orb big${S.rec === 'rec' ? ' rec' : S.rec === 'busy' ? ' busy' : ''}`;
     $('#box').disabled = !mine() || !q?.statement;
@@ -382,14 +693,14 @@ function renderDialog() {
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     el.innerHTML = (chat.length || talking ? chat.map((m, i) => m.role === 'user' ? `<div class="bub user">${esc(m.text)}</div>`
-        : `<div class="bub claude"><div class="prose${m.live ? ' caret' : ''}" id="bub${i}">${md(m.text)}</div></div>`).join('')
+        : `<div class="bub claude"><span class="who">Claude</span><div class="prose${m.live ? ' caret' : ''}" id="bub${i}">${md(m.text)}</div></div>`).join('')
         : `<div class="empty">${q?.statement ? 'Nothing said yet. Press Space and talk, or type below.' : 'Open a problem first, then talk about it here.'}</div>`) + draft + act;
     el.scrollTop = el.scrollHeight;
 }
 
 function render() {
     document.body.classList.toggle('wide', S.wide);
-    renderTop(); renderHist(); renderRail(); renderProb(); renderStage(); renderTalk(); renderDialog();
+    renderTop(); renderHist(); renderRail(); renderProb(); renderStage(); renderTalk(); renderDialog(); renderChooser();
 }
 
 /* ---------- live updates ---------- */
@@ -412,7 +723,7 @@ function onTok(t) {
         if (!shown) return;
         const el = $(`#bub${t.chat}`), box = $('#msgs'), lp = $('#lastp'), last = $('#last');
         if (el) { el.innerHTML = md(m.text); if (box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight; }
-        if (lp && +lp.dataset.ci === t.chat) { lp.innerHTML = md(m.text); last.scrollTop = last.scrollHeight; }
+        if (lp && +lp.dataset.ci === t.chat) lp.textContent = peek(m);
         return;
     }
     const sink = t.step ? q.steps[t.step] : q.attempts[t.att];
@@ -432,7 +743,7 @@ const loadCf = async force => { try { S.cf = await api(`/api/cf${force ? '?force
 
 function listen() {
     const es = new EventSource('/api/events');
-    let last = '';
+    let last = null;
     es.onmessage = e => {
         const m = JSON.parse(e.data);
         if (m.type === 'tok') return onTok(m.data);
@@ -560,18 +871,38 @@ function closeDlg() { recClose(); S.rec = 'idle'; S.draft = ''; S.dlg = false; d
 const setSeg = (key, v) => { S[key] = ls[key] = v; };
 
 document.addEventListener('click', async e => {
+    if (e.target.closest('.brand')) { S.home = true; S.old = null; S.edit = null; if (isCf() && !S.cf) loadCf(); return render(); }
     if (e.target.id === 'veil') return closeDlg();
+    if (e.target.id === 'chooser') { S.chooser = false; return render(); }
     if (S.pop && !e.target.closest('#pick,.pop')) { S.pop = false; render(); }
-    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-id],[data-say],#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
+    const t = e.target.closest('[data-step],[data-qi],[data-att],[data-pick],[data-resume],[data-id],[data-say],#choose,#choose2,#cleft,#cnew,#cdef,#cdef2,#resume,[data-case],#go2,#dclose,#edit,#edit2,#cfrun,#cfsubmit,#edrun,#edsubmit,#edstrip,#edrevert,#edclose,#pick,#lm,#go,#follow,#copy,#side,#probbtn,#check,#talk,#mic,.seg button');
     if (!t) return;
     S.err = '';
-    if (t.id === 'go') {
+    if (t.matches('#go,#go2,[data-id],[data-resume],#resume,[data-run],[data-pick],#follow')) S.home = false;
+    if (t.id === 'go' || t.id === 'go2') {
         try {
             if (going(S.live)) await api('/api/stop', {});
             else {
                 S.old = null; S.follow = true; S.wide = true; S.view = { qi: 0, step: 'question', att: 0 };
-                await api('/api/run', isCf() ? { source: 'cf', mode: S.auto ? 'auto' : 'guided', claudeModel: S.cm.cf } : { source: 'lc', engine: S.eng, claudeModel: S.cm.lc, lang: S.lang, mix: S.mix, noSubmit: S.dry, surge: S.surge });
+                const pick = isCf() && S.pick ? { cid: S.pick.cid, index: S.pick.index } : null;
+                S.pick = null;
+                await api('/api/run', isCf() ? { source: 'cf', mode: S.auto ? 'auto' : 'guided', claudeModel: S.cm.cf, pick } : { source: 'lc', engine: S.eng, claudeModel: S.cm.lc, lang: S.lang, mix: S.mix, noSubmit: S.dry, surge: S.surge });
             }
+        } catch (x) { S.err = x.message; }
+    } else if (t.id === 'resume' || t.dataset.resume) {
+        // a saved run becomes the open one again: Codeforces continues its conversation, LeetCode its unfinished questions
+        // the open Codeforces question is already the live conversation: resuming it means telling Claude to carry on
+        if (t.id === 'resume' && !S.old && isCfRun()) return send('Continue from where we stopped.');
+        const id = t.dataset.resume || run().id, r = S.hist.find(x => x.id === id) || run();
+        try {
+            if (going(S.live)) throw new Error('A run is going. Stop it first, then resume this one.');
+            setSeg('src', srcOf(r));
+            await api('/api/resume', { id, claudeModel: srcOf(r) === 'cf' ? S.cm.cf : undefined });
+            S.live = await api(`/api/runs/${id}`);
+            S.old = null; S.follow = true; S.wide = true;
+            const q = S.live.questions[0], last = stepsFor(S.live).map(s => s[0]).filter(k => stepState(S.live, q, 0, k).has).pop();
+            S.view = { qi: 0, step: last || 'question', att: Math.max(0, q.attempts.length - 1) };
+            loadHist();
         } catch (x) { S.err = x.message; }
     } else if (t.id === 'pick') { S.pop = !S.pop; }
     else if (t.id === 'lm') {
@@ -580,6 +911,55 @@ document.addEventListener('click', async e => {
         try { S.sys.ollama = (await api('/api/local', { on })).ollama; } catch (x) { S.err = x.message; }
         S.lmBusy = false;
     }
+    else if (t.id === 'choose' || t.id === 'choose2') return openChooser();
+    else if (t.id === 'cleft') { S.cleft = !S.cleft; }
+    else if (t.id === 'cnew') { S.cnew = !S.cnew; }
+    else if (t.id === 'cdef' || t.id === 'cdef2') { S.pick = null; S.chooser = false; }
+    else if (t.dataset.run) {
+        // a problem solved in Streaker: open its saved run, every step is there to read
+        S.old = t.dataset.run === S.live?.id ? null : await api(`/api/runs/${t.dataset.run}`);
+        S.chooser = false; S.pick = null; S.follow = false; S.wide = false;
+        S.view = { qi: 0, step: 'question', att: 0 };
+    }
+    else if (t.dataset.pick) {
+        // picking a problem opens it right away: no second screen, no extra Start press
+        const [cid, index] = t.dataset.pick.split('|');
+        S.chooser = false; S.pick = null;
+        if (going(S.live)) S.err = 'A run is going. Stop it first, then pick the problem.';
+        else {
+            setSeg('src', 'cf');
+            S.old = null; S.follow = true; S.wide = true; S.view = { qi: 0, step: 'question', att: 0 };
+            render();
+            try { await api('/api/run', { source: 'cf', mode: S.auto ? 'auto' : 'guided', claudeModel: S.cm.cf, pick: { cid: +cid, index } }); } catch (x) { S.err = x.message; }
+        }
+    }
+    else if (t.id === 'dclose') return closeDlg();
+    else if (t.dataset.case !== undefined) { S.caseOpen = S.caseOpen === +t.dataset.case ? -1 : +t.dataset.case; }
+    else if (t.id === 'cfrun') return cfAct('run');
+    else if (t.id === 'cfsubmit') return cfAct('submit');
+    else if (t.id === 'edit' || t.id === 'edit2') {
+        S.view.step = 'code';
+        const r = run(), qi = Math.min(S.view.qi, r.questions.length - 1), q = r.questions[qi], cf = srcOf(r) === 'cf';
+        const att = Math.min(S.view.att, q.attempts.length - 1), file = (cf ? q.code : q.attempts[att].code).replace(/\s+$/, ''), code = cf && q.draft ? q.draft.replace(/\s+$/, '') : file;
+        S.view.att = Math.max(0, att); S.follow = false;
+        S.edit = { key: edKey(r, qi, S.view.att), text: code, orig: file, lang: cf ? 'cpp' : r.lang, focus: true, sel: [0, 0], msg: '' };
+    }
+    else if (t.id === 'edclose') {
+        // Codeforces: closing keeps the edit as the copy for submitting (it still has to pass Run samples)
+        const e = S.edit, wasCf = isCfRun();
+        if (!wasCf && e.text !== e.orig && !confirm('Close the editor and lose the unsaved changes?')) return;
+        S.edit = null;
+        if (wasCf) { S.view.step = 'done'; return cfAct('draft', e.text); }
+    }
+    else if (t.id === 'edstrip' || t.id === 'edrevert') {
+        // replaced through the textarea itself, so Cmd Z brings the old text back
+        const ta = $('#edta'), text = t.id === 'edstrip' ? stripComments(ta.value, S.edit.lang) : S.edit.orig;
+        ta.focus({ preventScroll: true });
+        if (text !== ta.value) edPut(ta, 0, ta.value.length, text, 0);
+        return;
+    }
+    else if (t.id === 'edrun') return edSend('run');
+    else if (t.id === 'edsubmit') return edSend('submit');
     else if (t.id === 'side') { S.wide = !S.wide; ls.wide = S.wide ? '1' : '0'; }
     else if (t.id === 'probbtn') { S.prob = !S.prob; ls.prob = S.prob ? '1' : '0'; }
     else if (t.id === 'talk') { S.dlg = true; }
@@ -595,6 +975,7 @@ document.addEventListener('click', async e => {
     else if (t.dataset.id) {
         if (t.dataset.id === S.live?.id) S.old = null; else S.old = await api(`/api/runs/${t.dataset.id}`);
         S.follow = !S.old && going(S.live);
+        S.pick = null;
         S.view = { qi: 0, step: 'question', att: 0 };
         followLive();
     } else {
@@ -617,7 +998,7 @@ box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e
 $('#say').addEventListener('submit', e => { e.preventDefault(); const v = box.value; box.value = ''; box.style.height = 'auto'; send(v); });
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { api('/api/voice', { stop: true }); document.activeElement.blur(); if (S.dlg) closeDlg(); return; }
+    if (e.key === 'Escape') { api('/api/voice', { stop: true }); document.activeElement.blur(); if (S.chooser) { S.chooser = false; render(); } if (S.dlg) closeDlg(); return; }
     const ae = document.activeElement;
     if (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'checkbox') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (ae !== document.body) ae.blur();
@@ -657,3 +1038,5 @@ async function boot() {
     setInterval(async () => { const s = await api('/api/state').catch(() => null); if (s) { S.sys = s; renderTop(); } }, 8000);
 }
 boot();
+
+$('#cq').addEventListener('input', renderChooser);

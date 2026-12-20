@@ -68,7 +68,36 @@ export function start(cfg, { lang, mix, noSubmit, surge, engine, claudeModel }) 
         status: 'picking', note: 'Checking your LeetCode sign-in', cur: null, questions: [],
     };
     push();
-    go(cfg).then(() => { run.status = 'done'; }, e => {
+    launch(go(cfg));
+    return run.id;
+}
+
+// Picks a saved run up where it stopped: finished steps are kept, unfinished and failed questions are worked again.
+export function resume(cfg, id) {
+    if (ctl) throw new Error('A run is already going. Stop it first.');
+    const r = store.load(id);
+    if (!r) throw new Error('No such run.');
+    run = r;
+    const todo = run.questions.filter(q => !['accepted', 'verified'].includes(q.status) && !(q.status === 'skipped' && q.note));
+    delete run.error;
+    if (!todo.length) { run.status = 'done'; push(); return run.id; }
+    ctl = new AbortController();
+    for (const q of todo) { q.status = 'queued'; delete q.note; }
+    delete run.ended;
+    run.status = 'running'; run.note = ''; push();
+    launch((async () => {
+        if (!(await lc.me()).isSignedIn) throw new Error(`You are not signed in to LeetCode in ${lc.getBrowser()}. Sign in there and resume again.`);
+        for (const q of todo) {
+            alive();
+            try { await solve(cfg, q); }
+            catch (e) { if (ctl.signal.aborted) throw e; q.status = 'failed'; q.note = e.message; push(); }
+        }
+    })());
+    return run.id;
+}
+
+function launch(work) {
+    work.then(() => { run.status = 'done'; }, e => {
         run.status = ctl.signal.aborted ? 'stopped' : 'error';
         if (run.status === 'error') run.error = e.message;
     }).finally(() => {
@@ -77,7 +106,6 @@ export function start(cfg, { lang, mix, noSubmit, surge, engine, claudeModel }) 
         ctl = null;
         push();
     });
-    return run.id;
 }
 
 async function go(cfg) {
@@ -129,6 +157,7 @@ async function solve(cfg, q) {
     const ask = (msgs, sink, opt) => engineAsk(cfg, run.engine, msgs, t => { sink.text += t; hooks.tok({ qi: qi(), ...sink.tag, text: t }); }, { signal: ctl.signal, model: run.claudeModel, ...opt });
 
     q.status = 'solving'; at('question'); push();
+    q.attempts = q.attempts.filter(a => a.done);       // a resumed question drops the attempt that was cut off
     const full = await lc.question(q.slug);
     const snippet = full.codeSnippets?.find(s => s.langSlug === run.lang)?.code;
     if (!full.content || !snippet) { q.status = 'skipped'; q.note = `No free statement or no ${P.langs[run.lang][0]} starter for this one.`; push(); return false; }
@@ -138,6 +167,8 @@ async function solve(cfg, q) {
     const msgs = [{ role: 'system', content: P.system }, { role: 'user', content: P.problem(q) }];
     // surge mode skips the explaining steps and goes straight to code
     for (const [key, prompt, max] of run.surge ? [] : P.stages) {
+        // on resume, a step that was already finished is kept as it is
+        if (q.steps[key]?.done) { msgs.push({ role: 'user', content: prompt }, { role: 'assistant', content: q.steps[key].text }); continue; }
         const s = q.steps[key] = { text: '', done: false, tag: { step: key } };
         at(key); push();
         msgs.push({ role: 'user', content: prompt });
@@ -176,6 +207,35 @@ async function solve(cfg, q) {
     }
     q.status = 'failed'; push();
     return false;
+}
+
+// The user's own edit of a solution: kept as a new attempt, and on request run on the samples and submitted.
+export function manual(cfg, qi, code, action) {
+    if (ctl) throw new Error('A run is going. Wait for it or press Stop.');
+    const q = run?.questions[qi];
+    if (!q?.statement) throw new Error('That question has not been opened yet.');
+    let att = q.attempts[q.attempts.length - 1];
+    // an edit that was only saved so far is updated in place, anything already judged stays as history
+    if (att?.why === 'edit' && !att.run && !att.submit) att.code = code;
+    else { att = { n: q.attempts.length + 1, why: 'edit', text: '', code, done: true, tag: { att: q.attempts.length } }; q.attempts.push(att); }
+    if (action === 'save') return push();
+    ctl = new AbortController();
+    delete run.error; delete run.ended;
+    run.status = 'running'; run.cur = { qi, step: 'run' }; push();
+    (async () => {
+        const full = await lc.question(q.slug);
+        att.run = normRun(await lc.runSamples(full, run.lang, code), full); push();
+        if (action !== 'submit' || !att.run.ok) return;
+        if (store.submitsToday() >= cfg.dailySubmitCap) throw new Error(`Daily cap of ${cfg.dailySubmitCap} submissions reached.`);
+        run.cur = { qi, step: 'submit' }; att.submit = { pending: true }; push();
+        await sleep(Math.max(0, cfg.submitGapMs - (Date.now() - lastSubmit)));
+        lastSubmit = Date.now();
+        att.submit = normSubmit(await lc.submit(full, run.lang, code));
+        if (att.submit.ok) q.status = 'accepted';
+    })().catch(e => { if (att.submit?.pending) delete att.submit; if (!ctl.signal.aborted) run.error = e.message; }).finally(() => {
+        run.status = ctl.signal.aborted ? 'stopped' : run.error ? 'error' : 'done';
+        run.cur = null; run.ended = Date.now(); ctl = null; push();
+    });
 }
 
 // A question about one of the run's problems, answered by the run's engine with the work so far as context.

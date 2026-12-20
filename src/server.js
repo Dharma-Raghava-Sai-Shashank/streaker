@@ -33,7 +33,7 @@ const busy = () => pipe.busy() || cfrun.busy();
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 const body = req => new Promise((res, rej) => {
     let s = '';
-    req.on('data', c => { s += c; if (s.length > 1e5) req.destroy(); });
+    req.on('data', c => { s += c; if (s.length > 4e5) req.destroy(); });
     req.on('end', () => { try { res(s ? JSON.parse(s) : {}); } catch (e) { rej(e); } });
 });
 
@@ -98,16 +98,42 @@ const routes = {
     'GET /api/lc': async () => { try { return { ok: true, ...(await lc.me()), browser: lc.getBrowser() }; } catch (e) { return { ok: false, error: e.message, browser: lc.getBrowser() }; } },
     'GET /api/runs': async () => store.list().map(settle),
     'GET /api/cf': async (_, url) => cf.summary(cfg, await cf.board(cfg, url.searchParams.has('force'))),
+    'GET /api/cf/all': async () => ({ contests: cf.all(cfg, await cf.board(cfg)) }),
     'POST /api/browser': async b => { lc.setBrowser(b.browser); return { browser: lc.getBrowser() }; },
     'POST /api/engine': async b => (b.engine === 'local' ? { ollama: await localUp() } : { ok: true }),
     'POST /api/run': async b => {
         if (busy()) throw new Error('A run is already going.');
         const claudeModel = ['sonnet', 'opus'].includes(b.claudeModel) ? b.claudeModel : undefined;
-        if (b.source === 'cf') { active = cfrun; return { id: await cfrun.start(cfg, { mode: b.mode, claudeModel }) }; }
+        if (b.source === 'cf') { active = cfrun; return { id: await cfrun.start(cfg, { mode: b.mode, claudeModel, pick: b.pick ? { cid: +b.pick.cid, index: String(b.pick.index) } : null }) }; }
         const engine = b.engine === 'claude' ? 'claude' : 'local';
         if (engine === 'local') await localUp();
         active = pipe;
         return { id: pipe.start(cfg, { lang: b.lang || cfg.lang, mix: b.mix || cfg.mix, noSubmit: b.noSubmit, surge: b.surge, engine, claudeModel }) };
+    },
+    'POST /api/resume': async b => {
+        if (busy()) throw new Error('A run is already going. Stop it first.');
+        const r = store.load(String(b.id || ''));
+        if (!r) throw new Error('No such run.');
+        voice.stop();
+        if (r.source === 'cf') { active = cfrun; return { id: cfrun.resume(cfg, r.id, ['sonnet', 'opus'].includes(b.claudeModel) ? b.claudeModel : undefined) }; }
+        if (r.engine !== 'claude') await localUp();
+        active = pipe;
+        return { id: pipe.resume(cfg, r.id) };
+    },
+    'POST /api/code': async b => {
+        const has = typeof b.code === 'string', code = String(b.code ?? '').replace(/\r\n/g, '\n');
+        if (!current()) throw new Error('No run is open. Resume the run first.');
+        if (active === cfrun) {
+            // Codeforces: an edit is only a copy for submitting. run = samples on it, submit = send it, reset = drop it
+            if (has && !code.trim()) throw new Error('The code is empty.');
+            if (b.action === 'run') await cfrun.samples(cfg, has ? code : undefined);
+            else if (b.action === 'submit') await cfrun.submit(cfg);
+            else cfrun.draft(cfg, b.action === 'reset' ? null : code);
+            return { ok: true };
+        }
+        if (!code.trim()) throw new Error('The code is empty.');
+        pipe.manual(cfg, +b.qi || 0, code.trim(), ['run', 'submit'].includes(b.action) ? b.action : 'save');
+        return { ok: true };
     },
     'POST /api/stop': async () => { pipe.stop(); cfrun.stop(); voice.stop(); return { ok: true }; },
     'POST /api/chat': async b => {

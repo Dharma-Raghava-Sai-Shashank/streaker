@@ -19,9 +19,9 @@ export const stages = [
 the constraints that matter and the time complexity they allow. No solution yet.`, 130],
     ['examples', `Walk through the first two examples, at most 4 short lines each: the input, then how the expected
 output comes out. No algorithm yet.`, 220],
-    ['thinking', `Think out loud, scratchpad style, at most 8 short lines: brute force and whether it is fast enough,
-the better idea and the pattern or data structure behind it, edge cases that could bite. Last line starts
-"Going with:" and names the idea you pick.`, 240],
+    ['thinking', `Compare the candidate solutions for this problem, at most 8 short lines: the brute force and whether
+it is fast enough, the better idea and the pattern or data structure behind it, edge cases that could bite. Last line
+starts "Going with:" and names the idea to use.`, 240],
     ['approach', `Final approach, at most 7 short lines: the key idea in one sentence, numbered steps (max 5), then time
 and space complexity on the last line.`, 170],
 ];
